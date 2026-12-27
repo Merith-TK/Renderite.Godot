@@ -143,6 +143,15 @@ def flicker(folder, name, count):
     return {"frames": count, "changedPixels": round(float((change > 8).mean()), 5), "stronglyChangedPixels": round(float((change > 40).mean()), 5)}
 
 
+def crashed(folder):
+    """The process still exits after a crash, so waiting for it doesn't show one."""
+    with open(os.path.join(folder, "renderer.log"), encoding="utf-8", errors="replace") as f:
+        found = any(line.startswith("Fatal error") for line in f)
+    if found:
+        say("crashed while closing, see the end of renderer.log")
+    return found
+
+
 def summarize_log(folder):
     lines = [l.strip() for l in open(os.path.join(folder, "renderer.log"), encoding="utf-8", errors="replace")]
     counts = {}
@@ -177,6 +186,7 @@ def run_godot(options):
             report[f"speedAfterClick{i + 1}"] = game.speed()
     finally:
         report["closedNormally"] = game.close()
+        report["crashedWhileClosing"] = crashed(folder)
         report["resoniteFailures"] = game.host_failures()
         report["messages"] = summarize_log(folder)
         with open(os.path.join(folder, "report.json"), "w", encoding="utf-8") as f:
