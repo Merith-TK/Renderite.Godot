@@ -96,6 +96,10 @@ class Godot:
             time.sleep(0.5)
         say(f"still loading after {timeout} s, continuing anyway ({last} uploads)")
 
+    def speed(self):
+        average, longest, draws = self.send("speed").split()
+        return {"averageMs": float(average), "longestMs": float(longest), "drawCalls": int(draws)}
+
     def close(self):
         """Returns whether it closed by itself."""
         clean = False
@@ -161,6 +165,7 @@ def run_godot(options):
         game.send(f"shot dash {options.frames}")
         say(f"{game.send('draws dash')} surfaces in the draw list")
         report["flicker"] = flicker(folder, "dash", options.frames)
+        report["speed"] = game.speed()
         for i, position in enumerate(options.click):
             game.send("mouse " + position.replace(",", " "))
             time.sleep(0.5)  # the host has to notice what's under the cursor first
@@ -169,6 +174,7 @@ def run_godot(options):
             game.settle(3, 30)
             game.send(f"shot click{i + 1} {options.frames}")
             report[f"flickerAfterClick{i + 1}"] = flicker(folder, f"click{i + 1}", options.frames)
+            report[f"speedAfterClick{i + 1}"] = game.speed()
     finally:
         report["closedNormally"] = game.close()
         report["resoniteFailures"] = game.host_failures()

@@ -105,6 +105,8 @@ public partial class QaMode : Node
         {
             case "status":
                 return $"{RendererManager.Instance.LastFrameIndex} {_uploads}";
+            case "speed":
+                return await MeasureSpeed();
             case "key":
                 await PressKey(Enum.Parse<Key>(command[1], true));
                 return "";
@@ -129,6 +131,24 @@ public partial class QaMode : Node
             default:
                 throw new ArgumentException("unknown command");
         }
+    }
+
+    /// <summary>
+    /// Average and longest frame time in ms over 3 seconds, and the number of draw calls
+    /// </summary>
+    private async Task<string> MeasureSpeed()
+    {
+        var times = new List<double>();
+        var start = Time.GetTicksUsec();
+        for (var last = start; last - start < 3_000_000;)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var now = Time.GetTicksUsec();
+            times.Add((now - last) / 1000.0);
+            last = now;
+        }
+        var draws = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
+        return System.FormattableString.Invariant($"{times.Average():0.00} {times.Max():0.00} {draws}");
     }
 
     private async Task PressKey(Key key)
