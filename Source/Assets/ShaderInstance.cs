@@ -88,6 +88,10 @@ public class ShaderInstance
         public int Users;
     }
     private readonly Dictionary<ShaderVariant, InternalShader> _shaderMap = new();
+    /// <summary>
+    /// Unity source file name followed by the enabled keywords
+    /// </summary>
+    public string Name;
     public string BaseShader
     {
         get;

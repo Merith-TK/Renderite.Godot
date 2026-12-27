@@ -1,0 +1,228 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+using Godot;
+using Renderite.Godot.Source.Scene;
+using Renderite.Shared;
+using File = System.IO.File;
+using Key = Godot.Key;
+using Path = System.IO.Path;
+
+namespace Renderite.Godot.Source;
+
+/// <summary>
+/// Lets tools/qa.py drive the renderer. Only exists when started with "--qa folder". Reads one command at a time from in.txt in
+/// that folder and answers in out.txt. Real mouse and keyboard input is ignored while it's active, and the cursor is left alone
+/// </summary>
+public partial class QaMode : Node
+{
+    public const string Argument = "--qa";
+    /// <summary>
+    /// Device id of the events sent by this class, to tell them apart from real input
+    /// </summary>
+    public const int Device = 77;
+
+    public static bool Enabled { get; private set; }
+    public static Vector2 MousePosition { get; private set; }
+
+    /// <summary>
+    /// Number of shader and texture uploads, which stops growing when loading is done. Counted off the main thread
+    /// </summary>
+    private static int _uploads;
+    public static void CountUpload() => Interlocked.Increment(ref _uploads);
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
+
+    private readonly string _folder;
+    private bool _busy;
+
+    public QaMode()
+    {
+    }
+    public QaMode(string folder)
+    {
+        _folder = folder;
+        Enabled = true;
+    }
+
+    public override void _Ready()
+    {
+        base._Ready();
+        MousePosition = (Vector2)GetWindow().Size / 2;
+        GD.Print($"QA mode, commands are read from {_folder}");
+    }
+
+    public override void _Process(double delta)
+    {
+        base._Process(delta);
+        var path = Path.Combine(_folder, "in.txt");
+        if (_busy || !File.Exists(path)) return;
+        string command;
+        try
+        {
+            command = File.ReadAllText(path).Trim();
+            File.Delete(path);
+        }
+        catch (System.IO.IOException)
+        {
+            return; //still being moved into place, try again next frame
+        }
+        _busy = true;
+        _ = Run(command);
+    }
+
+    private async Task Run(string command)
+    {
+        string answer;
+        try
+        {
+            answer = "ok " + await Execute(command.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        }
+        catch (Exception ex)
+        {
+            answer = "error " + ex.Message;
+            GD.PrintErr($"QA command '{command}' failed: {ex}");
+        }
+        //moved into place, so it's never read half written
+        var temporary = Path.Combine(_folder, "out.tmp");
+        File.WriteAllText(temporary, answer);
+        File.Move(temporary, Path.Combine(_folder, "out.txt"), true);
+        _busy = false;
+    }
+
+    private async Task<string> Execute(string[] command)
+    {
+        switch (command[0])
+        {
+            case "status":
+                return $"{RendererManager.Instance.LastFrameIndex} {_uploads}";
+            case "key":
+                await PressKey(Enum.Parse<Key>(command[1], true));
+                return "";
+            case "mouse":
+                MousePosition = new Vector2(command[1].ToFloat(), command[2].ToFloat());
+                return "";
+            case "look":
+                Input.ParseInputEvent(new InputEventMouseMotion { Device = Device, Relative = new Vector2(command[1].ToFloat(), command[2].ToFloat()) });
+                return "";
+            case "shot":
+                return await Capture(command[1], command[2].ToInt());
+            case "draws":
+                return WriteDrawList(command[1]);
+            case "quit":
+                RendererManager.Instance.RequestShutdown();
+                return "";
+            default:
+                throw new ArgumentException("unknown command");
+        }
+    }
+
+    private async Task PressKey(Key key)
+    {
+        Input.ParseInputEvent(new InputEventKey { Device = Device, Keycode = key, PhysicalKeycode = key, Pressed = true });
+        //long enough for the host to see it, it runs at its own pace
+        for (var i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Input.ParseInputEvent(new InputEventKey { Device = Device, Keycode = key, PhysicalKeycode = key, Pressed = false });
+    }
+
+    /// <summary>
+    /// Saves consecutive frames as name_00.png, name_01.png... They're only encoded afterwards, so nothing is skipped in between
+    /// </summary>
+    private async Task<string> Capture(string name, int count)
+    {
+        var images = new List<Image>();
+        for (var i = 0; i < count; i++)
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            images.Add(GetViewport().GetTexture().GetImage());
+        }
+        for (var i = 0; i < count; i++) images[i].SavePng(Path.Combine(_folder, $"{name}_{i:00}.png"));
+        return $"{count}";
+    }
+
+    private string WriteDrawList(string name)
+    {
+        var camera = GetViewport().GetCamera3D();
+        var surfaces = new List<object>();
+        foreach (var space in RendererManager.Instance.Spaces.Values)
+        {
+            if (!space.IsActive) continue;
+            foreach (var mesh in space.Meshes.Concat(space.SkinnedMeshes))
+            {
+                if (!mesh.InstanceValid || !mesh.Base.IsVisibleInTree()) continue;
+                var origin = mesh.Base.GlobalPosition;
+                for (var i = 0; i < Math.Max(mesh.Mesh.SurfaceCount, mesh.Materials.Length); i++)
+                {
+                    surfaces.Add(new
+                    {
+                        space = space.Id,
+                        overlay = space.IsOverlay,
+                        instance = mesh.InstanceRid.Id,
+                        skinned = mesh is SkinnedMeshInstance,
+                        position = Numbers(origin),
+                        distance = camera.GlobalPosition.DistanceTo(origin),
+                        sortingOrder = mesh.SortingOrder,
+                        surface = i,
+                        surfaces = mesh.Mesh.SurfaceCount,
+                        material = Describe(mesh.Materials.ElementAtOrDefault(i)),
+                    });
+                }
+            }
+        }
+        File.WriteAllText(Path.Combine(_folder, name + ".json"), JsonSerializer.Serialize(surfaces, JsonOptions));
+        return $"{surfaces.Count}";
+    }
+
+    private static object Describe(MaterialInstance material)
+    {
+        if (material is null) return null;
+        var variant = material.Variant;
+        return new
+        {
+            id = material.MaterialRid.Id,
+            shader = material.Shader?.Name,
+            type = material.Type.ToString(),
+            queue = material.RenderQueue,
+            priority = material.RenderPriority,
+            sourceBlend = material.SourceBlendProp,
+            destinationBlend = material.DestinationBlendProp,
+            blend = (variant & ShaderVariant.BlendModeMask).ToString(),
+            cull = (int)(variant & ShaderVariant.CullModeMask) >> 3,
+            zTest = (int)(variant & ShaderVariant.ZTestMask) >> 5,
+            zWrite = (int)(variant & ShaderVariant.ZWriteMask) >> 7,
+            stencil = new[] { material.StencilRef, material.StencilComp, material.StencilOp },
+            colorMask = material.ColorMask,
+            parameters = material.Parameters.Where(i => i.Value.VariantType is not Variant.Type.Rid)
+                .ToDictionary(i => i.Key.ToString(), i => i.Value.ToString()),
+            textures = material.TextureIds.ToDictionary(i => MaterialManager.PropertyIdMap[i.Key].ToString(), i => Describe(i.Value)),
+        };
+    }
+
+    private static object Describe(int packedId)
+    {
+        if (packedId == -1) return null; //video and desktop textures are negative too
+        IdPacker<TextureAssetType>.Unpack(packedId, out var id, out var type);
+        var entry = RendererManager.Instance.AssetManager.TextureManager.Get(packedId);
+        return new
+        {
+            id,
+            type = type.ToString(),
+            found = entry is not null,
+            size = entry is null ? null : $"{entry.Width}x{entry.Height}",
+            format = entry?.Format.ToString(),
+            mipmaps = entry?.MipmapCount,
+            uploads = entry?.Uploads,
+            incompleteUploads = entry?.IncompleteUploads,
+        };
+    }
+
+    private static float[] Numbers(Vector3 v) => [v.X, v.Y, v.Z];
+}

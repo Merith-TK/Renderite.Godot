@@ -39,6 +39,10 @@ public class MaterialInstance
     }
     public bool UseBlendMode;
 
+    /// <summary>
+    /// As sent by the host, RenderPriority is what's left of it in godot
+    /// </summary>
+    public int RenderQueue = -1;
     public int RenderPriority
     {
         get;
@@ -316,6 +320,11 @@ public class MaterialInstance
     private Rid[] _passMaterials = [];
     private Rid _shaderRid;
     private readonly Dictionary<StringName, Variant> _params = new();
+    public IReadOnlyDictionary<StringName, Variant> Parameters => _params;
+    /// <summary>
+    /// Packed ids of the assigned textures by property, including ones that don't exist (yet)
+    /// </summary>
+    public readonly Dictionary<int, int> TextureIds = new();
 
     private IEnumerable<Rid> AllMaterials => _passMaterials.Prepend(MaterialRid);
 

@@ -273,6 +273,7 @@ public partial class RenderSpace : Node3D
             var mesh = list[meshState.renderableIndex];
             var assetId = meshState.meshAssetId;
             mesh.Mesh = RendererManager.Instance.AssetManager.GetMesh(assetId);
+            mesh.SortingOrder = meshState.sortingOrder;
             mesh.ShadowCasting = meshState.shadowCastMode.ToGodot();
             //MotionVectorGenerationMode is ignored, seems unity specific
             //RenderingServer.InstanceSetPivotData(mesh.InstanceRid, 1e-16f * meshState.sortingOrder, true);

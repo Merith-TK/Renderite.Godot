@@ -42,6 +42,7 @@ public partial class InputManager : Node
 
     public override void _Input(InputEvent @event)
     {
+        if (QaMode.Enabled && @event.Device != QaMode.Device) return;
         switch (@event)
         {
             case InputEventKey { Pressed: true } keyDown:
@@ -85,11 +86,11 @@ public partial class InputManager : Node
 
     public InputState GetInputState()
     {
-        var mouseScreenPosition = GetViewport().GetMousePosition() * GetViewport().GetScreenTransform();
+        var mouseScreenPosition = QaMode.Enabled ? QaMode.MousePosition : GetViewport().GetMousePosition() * GetViewport().GetScreenTransform();
 
         _inputState.keyboard.typeDelta = _typeDelta.ToString();
 
-        _inputState.window.isWindowFocused = GetWindow().HasFocus();
+        _inputState.window.isWindowFocused = QaMode.Enabled || GetWindow().HasFocus();
         _inputState.window.windowResolution = GetWindow().Size.ToRenderite();
         _inputState.window.dragAndDropEvent = _droppedFiles.Count != 0
             ? new DragAndDropEvent
@@ -120,6 +121,7 @@ public partial class InputManager : Node
 
     public void Handle(OutputState state)
     {
+        if (QaMode.Enabled) return; //don't take the cursor away from whoever is using the PC
         var newLockPos = state.lockCursorPosition?.ToGodot();
 
         if (newLockPos.HasValue)
