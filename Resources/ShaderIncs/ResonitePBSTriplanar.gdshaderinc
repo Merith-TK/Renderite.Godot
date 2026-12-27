@@ -11,6 +11,8 @@
 #define DEFAULT_CULL_MODE 0
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PBS_WRITES_NORMAL
+#define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 ColorTexture2DWhite(MainTex)
@@ -142,8 +144,8 @@ void fragment()
     vec3 worldNormal = mat3(MODEL_MATRIX) * UnitySpace(unityNormal);
     #endif
     vec3 mappedNormal = normalize(mat3(VIEW_MATRIX) * worldNormal);
-    // unity flips the tangent space normal for back faces
-    NORMAL = FRONT_FACING ? mappedNormal : -mappedNormal;
+    // unity negates the tangent space Z for back faces, which mirrors the normal on the surface but keeps the bumps' direction
+    NORMAL = FRONT_FACING ? mappedNormal : reflect(mappedNormal, viewNormal);
     #endif
 
     PBSLighting lighting = PBSResolveLighting(col.rgb, surface);

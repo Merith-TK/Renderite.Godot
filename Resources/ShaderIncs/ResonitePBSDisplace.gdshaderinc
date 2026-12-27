@@ -4,6 +4,13 @@
 // VERTEX_OFFSET: pushes vertices along their normal by a texture, optionally scrolled by the object or vertex position
 // (OBJECT_POS_OFFSET / VERTEX_POS_OFFSET). UV_OFFSET: offsets the surface UVs by a texture.
 
+// unity's SAMPLER_REQUIRED: the other maps share the albedo's sampler, so any of them turns the albedo texture on
+#if defined(_EMISSIONTEX) || defined(_METALLICMAP) || defined(_SPECULARMAP) || defined(_OCCLUSION)
+#ifndef _ALBEDOTEX
+#define _ALBEDOTEX
+#endif
+#endif
+
 #define DEFAULT_CULL_MODE 0
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
@@ -43,6 +50,8 @@ void vertex()
 
 void fragment()
 {
+    PBSKeepBackFaceNormal
+
     vec2 uv = PBSMainUV(UV);
     #ifdef UV_OFFSET
     uv += SampleSTTexture(UVOffsetMap, UV).xy * _UVOffsetMagnitude + _UVOffsetBias;

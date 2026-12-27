@@ -1,6 +1,7 @@
 const int TFUWrap = 3;
 const int TFVWrap = 12;
 const int TFFilter = 48;
+const int TFProfile = 192;
 
 const int TFUWrapRepeat = 0 << 0;
 const int TFUWrapClamp = 1 << 0;
@@ -15,6 +16,9 @@ const int TFVWrapMirrorOnce = 3 << 2;
 const int TFFilterNearest = 0 << 4;
 const int TFFilterLinear = 1 << 4;
 const int TFFilterAnisotropic = 2 << 4;
+
+const int TFProfileLinear = 1 << 6;
+const int TFProfileSRGB = 2 << 6;
 
 float PingPong(float value)
 {
@@ -170,6 +174,22 @@ vec2 _TransformUV(vec2 uv, vec4 st, int flags)
     return WrapCoordinates(TransformTex(uv, st), flags);
 }
 
+// source_color uniforms are always decoded from sRGB and others never are, but unity decides by texture instead.
+// decoded: whether the uniform has source_color
+vec4 _ApplyTextureProfile(vec4 c, int flags, bool decoded)
+{
+    int profile = flags & TFProfile;
+    if (decoded && profile == TFProfileLinear)
+    {
+        c.rgb = mix(1.055 * pow(max(c.rgb, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, c.rgb * 12.92, lessThan(c.rgb, vec3(0.0031308)));
+    }
+    else if (!decoded && profile == TFProfileSRGB)
+    {
+        c.rgb = mix(pow((max(c.rgb, vec3(0.0)) + 0.055) / 1.055, vec3(2.4)), c.rgb / 12.92, lessThan(c.rgb, vec3(0.04045)));
+    }
+    return c;
+}
+
 vec4 _SampleTexture(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 uv, int flags)
 {
     vec2 wrapped = WrapCoordinates(uv, flags);
@@ -273,35 +293,40 @@ uniform vec4 _##T##_ST = vec4(1.0,1.0,0.0,0.0);
 uniform sampler2D _##T##_Nearest : source_color, filter_nearest, repeat_enable; \
 uniform sampler2D _##T##_Linear : source_color, filter_linear, repeat_enable; \
 uniform sampler2D _##T##_Anisotropic : source_color, filter_linear_mipmap_anisotropic, repeat_enable; \
-uniform int _##T##_Flags;
+uniform int _##T##_Flags; \
+const bool _##T##_Decoded = true;
 
 #define ColorTexture2DWhite(T) \
 \
 uniform sampler2D _##T##_Nearest : source_color, filter_nearest, repeat_enable, hint_default_white; \
 uniform sampler2D _##T##_Linear : source_color, filter_linear, repeat_enable, hint_default_white; \
 uniform sampler2D _##T##_Anisotropic : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white; \
-uniform int _##T##_Flags;
+uniform int _##T##_Flags; \
+const bool _##T##_Decoded = true;
 
 #define ColorTexture2DBlack(T) \
 \
 uniform sampler2D _##T##_Nearest : source_color, filter_nearest, repeat_enable, hint_default_black; \
 uniform sampler2D _##T##_Linear : source_color, filter_linear, repeat_enable, hint_default_black; \
 uniform sampler2D _##T##_Anisotropic : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_black; \
-uniform int _##T##_Flags;
+uniform int _##T##_Flags; \
+const bool _##T##_Decoded = true;
 
 #define ColorTexture2DTransparent(T) \
 \
 uniform sampler2D _##T##_Nearest : source_color, filter_nearest, repeat_enable, hint_default_transparent; \
 uniform sampler2D _##T##_Linear : source_color, filter_linear, repeat_enable, hint_default_transparent; \
 uniform sampler2D _##T##_Anisotropic : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_transparent; \
-uniform int _##T##_Flags;
+uniform int _##T##_Flags; \
+const bool _##T##_Decoded = true;
 
 #define MapTexture2D(T) \
 \
 uniform sampler2D _##T##_Nearest : filter_nearest, repeat_enable; \
 uniform sampler2D _##T##_Linear : filter_linear, repeat_enable; \
 uniform sampler2D _##T##_Anisotropic : filter_linear_mipmap_anisotropic, repeat_enable; \
-uniform int _##T##_Flags;
+uniform int _##T##_Flags; \
+const bool _##T##_Decoded = false;
 
 // normal map that defaults to a flat normal when unbound (unity's "bump"), for shaders that always sample it
 #define NormalTexture2D(T) \
@@ -309,26 +334,29 @@ uniform int _##T##_Flags;
 uniform sampler2D _##T##_Nearest : hint_normal, filter_nearest, repeat_enable; \
 uniform sampler2D _##T##_Linear : hint_normal, filter_linear, repeat_enable; \
 uniform sampler2D _##T##_Anisotropic : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable; \
-uniform int _##T##_Flags;
+uniform int _##T##_Flags; \
+const bool _##T##_Decoded = false;
 
 #define MapTexture2DOne(T) \
 \
 uniform sampler2D _##T##_Nearest : filter_nearest, repeat_enable, hint_default_white; \
 uniform sampler2D _##T##_Linear : filter_linear, repeat_enable, hint_default_white; \
 uniform sampler2D _##T##_Anisotropic : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white; \
-uniform int _##T##_Flags;
+uniform int _##T##_Flags; \
+const bool _##T##_Decoded = false;
 
 #define MapTexture2DZero(T) \
 \
 uniform sampler2D _##T##_Nearest : filter_nearest, repeat_enable, hint_default_transparent; \
 uniform sampler2D _##T##_Linear : filter_linear, repeat_enable, hint_default_transparent; \
 uniform sampler2D _##T##_Anisotropic : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_transparent; \
-uniform int _##T##_Flags;
+uniform int _##T##_Flags; \
+const bool _##T##_Decoded = false;
 
-#define SampleSTTexture(T, uv) _SampleSTTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags, _##T##_ST)
-#define SampleSTTextureData(T, data, uv) _SampleSTTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags, _##data##_ST)
-#define SampleTexture(T, uv) _SampleTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags)
+#define SampleSTTexture(T, uv) _ApplyTextureProfile(_SampleSTTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags, _##T##_ST), _##T##_Flags, _##T##_Decoded)
+#define SampleSTTextureData(T, data, uv) _ApplyTextureProfile(_SampleSTTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags, _##data##_ST), _##T##_Flags, _##T##_Decoded)
+#define SampleTexture(T, uv) _ApplyTextureProfile(_SampleTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags), _##T##_Flags, _##T##_Decoded)
 // samples an explicit mip level (unity tex2Dlod), for vertex shaders and UVs with discontinuities
-#define SampleTextureLod(T, uv, lod) _SampleTextureLod(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv, _##T##_Flags, lod)
+#define SampleTextureLod(T, uv, lod) _ApplyTextureProfile(_SampleTextureLod(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv, _##T##_Flags, lod), _##T##_Flags, _##T##_Decoded)
 // polar uv from PolarUV(), with the texture's ST applied (unity SampleTex2Dpolar)
-#define SamplePolarSTTexture(T, polarUv) _SamplePolarTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, polarUv, _##T##_Flags, _##T##_ST)
+#define SamplePolarSTTexture(T, polarUv) _ApplyTextureProfile(_SamplePolarTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, polarUv, _##T##_Flags, _##T##_ST), _##T##_Flags, _##T##_Decoded)

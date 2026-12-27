@@ -2,6 +2,8 @@ shader_type spatial;
 // Port of Special/PBSVoronoiCrystal.shader, an animated voronoi pattern with separate cell and edge surfaces
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PBS_LIT
+#define PBS_USE_NORMAL_MAP
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 uniform vec4 _Scale = vec4(1.0, 1.0, 0.0, 0.0);
@@ -95,8 +97,10 @@ void fragment()
     vec3 cellEmission = SampleTexture(EmissionGradient, cellOffset).rgb * _EmissionColor.rgb;
 
     SetNormalMap(mix(edgeNormal, cellNormal, borderLerp));
-    ALBEDO = mix(_EdgeColor.rgb, cellColor, borderLerp);
-    METALLIC = mix(_EdgeMetallic, _Metallic, borderLerp);
-    ROUGHNESS = 1.0 - mix(_EdgeGloss, _Glossiness * SampleTexture(GlossGradient, minPoint).r, borderLerp);
+    vec3 albedo = mix(_EdgeColor.rgb, cellColor, borderLerp);
+    float metallic = mix(_EdgeMetallic, _Metallic, borderLerp);
+    float smoothness = mix(_EdgeGloss, _Glossiness * SampleTexture(GlossGradient, minPoint).r, borderLerp);
+    PBSLighting lighting = PBSResolveLighting(albedo, vec4(metallic, 0.0, 0.0, smoothness));
+    PBSApplyLighting(lighting);
     EMISSION = mix(_EdgeEmission.rgb, cellEmission, borderLerp);
 }

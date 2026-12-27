@@ -1,6 +1,10 @@
 shader_type spatial;
 
 // Port of PBSColorMask.shader
+// the unity shader checks this keyword without declaring it, so it never has an effect there
+#ifdef _MULTI_VALUES
+#undef _MULTI_VALUES
+#endif
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
 
 MapTexture2DZero(ColorMask)

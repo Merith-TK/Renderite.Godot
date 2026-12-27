@@ -4,6 +4,7 @@
 // Normal maps and metallic/gloss maps are packed two materials per texture.
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 MapTexture2DOne(ColorMap)

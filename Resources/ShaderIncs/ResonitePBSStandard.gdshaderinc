@@ -3,6 +3,8 @@
 #include "res://Resources/ShaderIncs/ResoniteBlendMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PBS_LIT
+#define PBS_USE_OCCLUSION
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 #ifdef _SPECULARHIGHLIGHTS_OFF
@@ -56,6 +58,8 @@ float StandardSmoothness(float mapAlpha, float albedoAlpha)
 
 void fragment()
 {
+    PBSKeepBackFaceNormal
+
     vec2 uv = TransformTex(UV, _MainTex_ST);
     vec2 detailUv = TransformTex(_UVSec == 0.0 ? UV : UV2, _DetailAlbedoMap_ST);
 
@@ -100,8 +104,12 @@ void fragment()
     surface.a = StandardSmoothness(surface.a, mainTex.a);
 
     PBSLighting lighting = PBSResolveLighting(albedo, surface);
-    PBSApplyLighting(lighting);
-
+    #ifdef _ALPHAPREMULTIPLY_ON
+    // unity's PreMultiplyAlpha: only the diffuse part fades, reflections stay
+    float oneMinusReflectivity = 0.96 * (1.0 - lighting.metallic);
+    lighting.albedo *= mix(alpha, 1.0, lighting.metallic);
+    alpha = 1.0 - oneMinusReflectivity + alpha * oneMinusReflectivity;
+    #endif
     #ifdef _NORMALMAP
     vec3 normal = UnpackScaleNormal(SampleTexture(BumpMap, uv), _BumpScale);
         #ifdef _DETAIL_MULX2
@@ -112,6 +120,8 @@ void fragment()
     #endif
 
     AO = mix(1.0, SampleTexture(OcclusionMap, uv).g, _OcclusionStrength);
+
+    PBSApplyLighting(lighting);
 
     #ifdef _GLOSSYREFLECTIONS_OFF
     RADIANCE = vec4(0.0, 0.0, 0.0, 1.0);

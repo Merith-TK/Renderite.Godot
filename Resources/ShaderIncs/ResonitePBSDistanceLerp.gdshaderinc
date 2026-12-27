@@ -7,16 +7,17 @@
 #define WORLD_SPACE
 #endif
 
-// the unity shader has these keywords commented out, so they never have an effect there. match that
-#ifdef _ALBEDOTEX
-#undef _ALBEDOTEX
+// the unity shader always defines these instead of having them as keywords
+#ifndef _ALBEDOTEX
+#define _ALBEDOTEX
 #endif
-#ifdef _EMISSIONTEX
-#undef _EMISSIONTEX
+#ifndef _EMISSIONTEX
+#define _EMISSIONTEX
 #endif
-#ifdef _OCCLUSION
-#undef _OCCLUSION
+#ifndef _OCCLUSION
+#define _OCCLUSION
 #endif
+#define PBS_RAW_SPECULAR_COLOR
 
 #define DEFAULT_CULL_MODE 0
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"

@@ -6,6 +6,7 @@ render_mode depth_draw_opaque;
 #if !defined(VCOLOR_ALBEDO) && !defined(VCOLOR_EMIT) && !defined(VCOLOR_METALLIC)
 #define VCOLOR_ALBEDO
 #endif
+#define PBS_TRANSPARENT
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
 
 void fragment()
@@ -13,5 +14,5 @@ void fragment()
     PBSSurface s = PBSSampleSurface(PBSMainUV(UV), COLOR);
     PBSAlphaClip(s.color.a);
     PBSApplySurface(s);
-    ALPHA = s.color.a;
+    PBSApplyAlpha(s.color.a);
 }

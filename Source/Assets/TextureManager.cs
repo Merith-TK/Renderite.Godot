@@ -13,6 +13,7 @@ public enum TextureFlags
     UWrap = 0b0000_0000_0000_0011, //3
     VWrap = 0b0000_0000_0000_1100, //12
     Filter = 0b0000_0000_0011_0000, //48
+    Profile = 0b0000_0000_1100_0000, //192
     
     UWrapRepeat = 0,
     UWrapClamp = 1 << 0,
@@ -27,6 +28,11 @@ public enum TextureFlags
     FilterNearest = 0,
     FilterLinear = 1 << 4,
     FilterAnisotropic = 2 << 4,
+
+    //whether the data is sRGB encoded. not set for formats that never get decoded, those are always used as they are
+    ProfileNone = 0,
+    ProfileLinear = 1 << 6,
+    ProfileSRGB = 2 << 6,
 }
 public class TextureEntry
 {
@@ -67,6 +73,8 @@ public class TextureManager
         entry.Height = command.height;
         entry.MipmapCount = command.mipmapCount;
         entry.Format = command.format;
+        entry.Flags = (entry.Flags & ~TextureFlags.Profile) | EnumHelpers.Convert(command.format, command.profile);
+        entry.InvokeFlagsChanged();
         //TODO: this should clear the image
         
         var result = new SetTexture2DResult
@@ -81,7 +89,7 @@ public class TextureManager
     public void Handle(SetTexture2DProperties command)
     {
         var entry = GetOrCreate(command.assetId);
-        entry.Flags = EnumHelpers.Convert(command.filterMode, command.wrapU, command.wrapV);
+        entry.Flags = (entry.Flags & TextureFlags.Profile) | EnumHelpers.Convert(command.filterMode, command.wrapU, command.wrapV);
         entry.InvokeFlagsChanged();
         
         var result = new SetTexture2DResult

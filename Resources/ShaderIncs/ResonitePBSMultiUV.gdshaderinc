@@ -3,6 +3,7 @@
 // Every texture can pick which UV channel it uses (_AlbedoUV, _NormalUV, ... 0 to 3).
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 ColorTexture2DWhite(MainTex)
@@ -100,11 +101,8 @@ void fragment()
     #endif
 
     #ifdef PBS_SPECULAR
-        #ifdef _SPECULARMAP
-        vec4 surface = SampleTexture(SpecularMap, surfaceCoord);
-        #else
-        vec4 surface = _SpecularColor;
-        #endif
+    // the unity shader reads the specular color and map, but never assigns them to its output
+    vec4 surface = vec4(0.0);
     #else
         #ifdef _METALLICMAP
         vec4 m = SampleTexture(MetallicMap, surfaceCoord);
@@ -115,7 +113,7 @@ void fragment()
     #endif
 
     vec3 emission = _EmissionColor.rgb;
-    #ifdef _EMISSIONTEX
+    #if defined(_EMISSIONTEX) || defined(_DUAL_EMISSIONTEX)
     emission *= SampleTexture(EmissionMap, emissionCoord.xy).rgb;
     #endif
     #ifdef _DUAL_EMISSIONTEX

@@ -79,8 +79,8 @@ vec3 ToonDirectDiffuse(vec3 lightDir, vec3 normal, vec3 lightColor)
     toonSpecular = specColor; \
     toonSmoothness = smoothness; \
     PBSLighting _toonLighting = PBSResolveLightingSpecular(albedo, vec4(specColor, smoothness)); \
-    PBSApplyLighting(_toonLighting); \
     SetNormalMap(tangentNormal); \
+    PBSApplyLighting(_toonLighting); \
 }
 
 void light()

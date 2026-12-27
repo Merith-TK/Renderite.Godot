@@ -10,6 +10,7 @@
 #define RESONITE_PBS_SURFACE
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 ColorTexture2DWhite(MainTex)
@@ -25,7 +26,12 @@ uniform float _AlphaClip = 0.5;
 
 #ifdef PBS_SPECULAR
 ColorTexture2DWhite(SpecularMap)
+#ifdef PBS_RAW_SPECULAR_COLOR
+// the unity shader doesn't list it as a property, so unity doesn't decode it from sRGB
+uniform vec4 _SpecularColor = vec4(0.0);
+#else
 uniform vec4 _SpecularColor : source_color = vec4(1.0, 1.0, 1.0, 0.5);
+#endif
 #else
 MapTexture2DZero(MetallicMap)
 uniform float _Metallic = 0.0;
@@ -170,9 +176,9 @@ float PBSRimFactor(vec3 viewNormal, vec3 view)
 // writes everything except alpha
 #define PBSApplySurface(s) \
     PBSLighting _pbsLighting = PBSResolveLighting(s.color.rgb, s.surface); \
-    PBSApplyLighting(_pbsLighting); \
     PBSApplyNormal(s.normal); \
     PBSApplyOcclusion(s.occlusion); \
+    PBSApplyLighting(_pbsLighting); \
     EMISSION = s.emission
 
 #endif
