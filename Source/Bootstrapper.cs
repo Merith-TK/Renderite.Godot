@@ -45,7 +45,7 @@ public class Bootstrapper
         var startInfo = new ProcessStartInfo
         {
             FileName = dotnetExecutable,
-            Arguments = $"{dllPath} -shmprefix {ShmPrefix} {resoniteArgs} -renderer {Process.GetCurrentProcess().ProcessName}",
+            Arguments = $"\"{dllPath}\" -shmprefix {ShmPrefix} {resoniteArgs} -renderer {Process.GetCurrentProcess().ProcessName}",
             WorkingDirectory = resonitePath,
             UseShellExecute = false,
             RedirectStandardOutput = true,
