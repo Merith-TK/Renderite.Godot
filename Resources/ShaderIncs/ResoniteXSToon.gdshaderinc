@@ -8,7 +8,7 @@
 // - XSToon blends the light direction with the light probes' dominant direction, and fakes a light from the probes when
 //   there's no realtime light. Here only actual lights are used (with no lights, the surface is just ambient lit)
 // - the shadow rim only darkens the direct diffuse light, not the ambient
-// - the matcap (MATCAP) is only lit by the direct lights (unity also adds the probe color)
+// - the ambient part of reflections and the matcap is darkened by the average of the ramp, not its value for the light
 // - the rim's environment tint (_RimCubemapTint) has no environment sample
 //
 // Define before including (from the shader variant files):
@@ -33,8 +33,13 @@ render_mode alpha_to_coverage;
 #endif
 
 #if defined(AlphaBlend) || defined(Transparent)
-#if defined(ZWRITE_MODE) && ZWRITE_MODE == 0
+// (nested, since godot also evaluates "ZWRITE_MODE == 0" in && and #elif when ZWRITE_MODE isn't defined, and fails)
+#ifdef ZWRITE_MODE
+#if ZWRITE_MODE == 0
 render_mode depth_draw_always;
+#else
+render_mode depth_draw_never;
+#endif
 #else
 render_mode depth_draw_never;
 #endif
@@ -161,6 +166,7 @@ varying float xsRampMask;
 varying float xsThickness;
 varying vec3 xsOcclusion;
 varying vec3 xsMatcap;
+varying vec3 xsDiffuseShare; // the part of ALBEDO that isn't the matcap
 varying float xsRoughness;   // XSToon's remapped roughness (metallicSmoothness.w)
 
 #define XSUV(set) ((set) < 0.5 ? UV : UV2)
@@ -273,10 +279,15 @@ void fragment()
     xsOcclusion = vec3(1.0);
 #endif
 
+    // reflections and the matcap are darkened by the ramp for rough surfaces. the light isn't known here, so the ambient part
+    // uses the average of the ramp
+    vec3 ambientRamp = vec3(0.0);
+    for (int i = 0; i < 4; i++) ambientRamp += SampleTextureLod(Ramp, vec2(float(i) * 0.25 + 0.125, xsRampMask), 0.0).rgb * 0.25;
+    ambientRamp = mix(vec3(1.0), ambientRamp, xsRoughness);
+
     xsMatcap = vec3(0.0);
 #ifdef MATCAP
     // no PBR reflections in matcap mode: godot gets a non reflective surface, with the diffuse already darkened
-    ALBEDO = xsAlbedo * xsOcclusion;
     METALLIC = 0.0;
     SPECULAR = 0.0;
     vec3 worldView = UnitySpace((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
@@ -287,11 +298,23 @@ void fragment()
     vec2 matcapUv = XSMatcapSample(vec3(0.0, 1.0, 0.0), normalize(worldView), normalize(worldNormal));
     // UNITY_SPECCUBE_LOD_STEPS = 6
     xsMatcap = SampleTextureLod(Matcap, matcapUv, (1.0 - xsRoughness) * 6.0).rgb * _MatcapTint.rgb;
+    // the matcap is lit by the ambient light too. light() takes it out of the diffuse light again
+    ALBEDO = (xsAlbedo + xsMatcap * ambientRamp) * xsOcclusion;
+    xsDiffuseShare = xsAlbedo / max(xsAlbedo + xsMatcap * ambientRamp, vec3(1e-4));
 #else
-    // XSToon's reflection: probe * lerp(0.05, diffuse, metallic), which is godot's metallic setup with a 5% dielectric f0
-    ALBEDO = diffuseColor * xsOcclusion;
-    METALLIC = metallic;
-    SPECULAR = sqrt(0.05 / 0.16);
+    // XSToon's reflection: probe * lerp(1, lerp(0.05, diffuse, metallic), pow(ndv, 0.05)). godot scales reflections by its
+    // brdf approximation (see PBSResolveAmbient), so that's divided out, keeping ALBEDO * (1 - METALLIC) the same
+    float xsNdv = max(abs(dot(NORMAL, VIEW)), 1e-3);
+    vec4 brdf = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float brdfScale = -1.04 * (min(brdf.x * brdf.x, exp2(-9.28 * xsNdv)) * brdf.x + brdf.y) + brdf.z;
+    float diffusePart = max(1.0 - metallic, 0.01);
+    float averageRamp = dot(ambientRamp, vec3(1.0 / 3.0));
+    float metallicPart = metallic * averageRamp / brdfScale;
+    float fresnel = pow(xsNdv, 0.05);
+    float dielectric = (0.05 * (1.0 - metallic) * fresnel + 1.0 - fresnel) * averageRamp / brdfScale;
+    ALBEDO = diffuseColor * xsOcclusion * (diffusePart + metallicPart);
+    METALLIC = metallicPart / (diffusePart + metallicPart);
+    SPECULAR = sqrt(dielectric * dot(xsOcclusion, vec3(1.0 / 3.0)) / (1.0 - METALLIC) / 0.16);
 #endif
     ROUGHNESS = roughness;
 
@@ -397,7 +420,11 @@ void light()
         vec3 shadowRim = mix(vec3(1.0), _ShadowRim.rgb * mix(vec3(1.0), xsDiffuseColor, _ShadowRimAlbedoTint), shadowRimIntensity);
 
         // diffuse, godot multiplies by ALBEDO and (1 - METALLIC) (XSToon's albedo darkening)
-        DIFFUSE_LIGHT += ramp * attenuation * lightCol * shadowRim;
+        vec3 diffuse = ramp * attenuation * lightCol * shadowRim;
+#ifdef MATCAP
+        diffuse *= xsDiffuseShare;
+#endif
+        DIFFUSE_LIGHT += diffuse;
 
         // rim light
         float rimIntensity = ndl < 0.0 ? 0.0 : saturate(1.0 - vdn) * pow(ndl, _RimThreshold);
@@ -434,7 +461,7 @@ void light()
             result += max(vec3(0.0), lightCol * i * xsAlbedo);
         }
 
-        // matcap, lit by the light (and darkened by the ramp for rough surfaces)
+        // matcap, darkened by the ramp for rough surfaces
         result += xsMatcap * lightCol * attenuation * 0.5 * mix(vec3(1.0), ramp, xsRoughness);
 
         SPECULAR_LIGHT += result * xsOcclusion;
