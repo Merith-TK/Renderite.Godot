@@ -5,7 +5,7 @@ render_mode depth_draw_always;
 // unity draws a depth only pass (ColorMask 0) first, godot's closest equivalent is writing depth in the transparent pass
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
 
-uniform vec4 _RimColor = vec4(1.0, 0.0, 0.0, 1.0);
+uniform vec4 _RimColor : source_color = vec4(1.0, 0.0, 0.0, 1.0);
 uniform float _RimPower = 3.0;
 
 void fragment()

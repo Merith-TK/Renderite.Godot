@@ -1,7 +1,6 @@
 // Shared implementation of PBSMultiUV and PBSMultiUVSpecular. Define PBS_SPECULAR before including.
 //
 // Every texture can pick which UV channel it uses (_AlbedoUV, _NormalUV, ... 0 to 3).
-// MeshAsset currently only uploads UV0 and UV1 (as godot's UV and UV2), so channels 2 and 3 read as (0, 0).
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
@@ -19,10 +18,10 @@ STData(SecondaryEmissionMap)
 MapTexture2DOne(OcclusionMap)
 STData(OcclusionMap)
 
-uniform vec4 _Color = vec4(1.0);
+uniform vec4 _Color : source_color = vec4(1.0);
 uniform float _NormalScale = 1.0;
-uniform vec4 _EmissionColor = vec4(0.0);
-uniform vec4 _SecondaryEmissionColor = vec4(0.0);
+uniform vec4 _EmissionColor : source_color = vec4(0.0);
+uniform vec4 _SecondaryEmissionColor : source_color = vec4(0.0);
 uniform float _AlphaClip = 0.5;
 
 uniform float _AlbedoUV = 0.0;
@@ -35,7 +34,7 @@ uniform float _OcclusionUV = 0.0;
 #ifdef PBS_SPECULAR
 ColorTexture2DWhite(SpecularMap)
 STData(SpecularMap)
-uniform vec4 _SpecularColor = vec4(1.0, 1.0, 1.0, 0.5);
+uniform vec4 _SpecularColor : source_color = vec4(1.0, 1.0, 1.0, 0.5);
 uniform float _SpecularUV = 0.0;
 #else
 MapTexture2DZero(MetallicMap)
@@ -53,25 +52,31 @@ varying vec4 emissionCoord;
 varying vec4 normalOcclusionCoord;
 varying vec2 surfaceCoord;
 
-vec2 GetUV(vec2 uv0, vec2 uv1, float index)
+vec2 GetUV(vec2 uv0, vec2 uv1, vec2 uv2, vec2 uv3, float index)
 {
     if (index < 1.0) return uv0;
     if (index < 2.0) return uv1;
-    return vec2(0.0);
+    if (index < 3.0) return uv2;
+    return uv3;
 }
+#define PickUV(index) GetUV(UV, UV2, UnityUV2, UnityUV3, index)
 
 void vertex()
 {
-    albedoCoord.xy = TransformTex(GetUV(UV, UV2, _AlbedoUV), _MainTex_ST);
-    albedoCoord.zw = TransformTex(GetUV(UV, UV2, _SecondaryAlbedoUV), _SecondaryAlbedo_ST);
-    emissionCoord.xy = TransformTex(GetUV(UV, UV2, _EmissionUV), _EmissionMap_ST);
-    emissionCoord.zw = TransformTex(GetUV(UV, UV2, _SecondaryEmissionUV), _SecondaryEmissionMap_ST);
-    normalOcclusionCoord.xy = TransformTex(GetUV(UV, UV2, _NormalUV), _NormalMap_ST);
-    normalOcclusionCoord.zw = TransformTex(GetUV(UV, UV2, _OcclusionUV), _OcclusionMap_ST);
+    // godot doesn't allow assigning a varying's components separately
+    albedoCoord = vec4(
+        TransformTex(PickUV(_AlbedoUV), _MainTex_ST),
+        TransformTex(PickUV(_SecondaryAlbedoUV), _SecondaryAlbedo_ST));
+    emissionCoord = vec4(
+        TransformTex(PickUV(_EmissionUV), _EmissionMap_ST),
+        TransformTex(PickUV(_SecondaryEmissionUV), _SecondaryEmissionMap_ST));
+    normalOcclusionCoord = vec4(
+        TransformTex(PickUV(_NormalUV), _NormalMap_ST),
+        TransformTex(PickUV(_OcclusionUV), _OcclusionMap_ST));
     #ifdef PBS_SPECULAR
-    surfaceCoord = TransformTex(GetUV(UV, UV2, _SpecularUV), _SpecularMap_ST);
+    surfaceCoord = TransformTex(PickUV(_SpecularUV), _SpecularMap_ST);
     #else
-    surfaceCoord = TransformTex(GetUV(UV, UV2, _MetallicUV), _MetallicMap_ST);
+    surfaceCoord = TransformTex(PickUV(_MetallicUV), _MetallicMap_ST);
     #endif
 }
 

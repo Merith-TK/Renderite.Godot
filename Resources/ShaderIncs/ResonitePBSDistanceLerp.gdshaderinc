@@ -30,8 +30,8 @@ uniform float _DisplaceMagnitudeFrom = 0.0;
 uniform float _DisplaceMagnitudeTo = 0.1;
 uniform float _EmissionDistanceFrom = 1.0;
 uniform float _EmissionDistanceTo = 0.0;
-uniform vec4 _EmissionColorFrom = vec4(0.0);
-uniform vec4 _EmissionColorTo = vec4(1.5, 1.5, 1.5, 0.0);
+uniform vec4 _EmissionColorFrom : source_color = vec4(0.0);
+uniform vec4 _EmissionColorTo : source_color = vec4(1.5, 1.5, 1.5, 0.0);
 uniform vec4 _DisplacementDirection = vec4(0.0, 1.0, 0.0, 0.0);
 
 // unity declares _PointCount as an int, but it's set as a float

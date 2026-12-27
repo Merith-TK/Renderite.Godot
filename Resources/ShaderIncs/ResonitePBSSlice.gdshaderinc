@@ -22,8 +22,8 @@ MapTexture2D(DetailNormalMap)
 STData(DetailNormalMap)
 
 uniform float _DetailNormalMapScale = 1.0;
-uniform vec4 _EdgeColor = vec4(1.0);
-uniform vec4 _EdgeEmissionColor = vec4(1.0);
+uniform vec4 _EdgeColor : source_color = vec4(1.0);
+uniform vec4 _EdgeEmissionColor : source_color = vec4(1.0);
 uniform float _EdgeTransitionStart = 0.0;
 uniform float _EdgeTransitionEnd = 0.1;
 uniform vec4 _Slicers[8];

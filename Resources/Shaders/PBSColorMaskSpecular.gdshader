@@ -7,12 +7,12 @@ shader_type spatial;
 MapTexture2DZero(ColorMask)
 STData(ColorMask)
 
-uniform vec4 _Color1 = vec4(0.0, 1.0, 0.0, 1.0);
-uniform vec4 _Color2 = vec4(0.0, 0.0, 1.0, 1.0);
-uniform vec4 _Color3 = vec4(1.0, 1.0, 1.0, 1.0);
-uniform vec4 _EmissionColor1 = vec4(0.0);
-uniform vec4 _EmissionColor2 = vec4(0.0);
-uniform vec4 _EmissionColor3 = vec4(0.0);
+uniform vec4 _Color1 : source_color = vec4(0.0, 1.0, 0.0, 1.0);
+uniform vec4 _Color2 : source_color = vec4(0.0, 0.0, 1.0, 1.0);
+uniform vec4 _Color3 : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+uniform vec4 _EmissionColor1 : source_color = vec4(0.0);
+uniform vec4 _EmissionColor2 : source_color = vec4(0.0);
+uniform vec4 _EmissionColor3 : source_color = vec4(0.0);
 
 void fragment()
 {

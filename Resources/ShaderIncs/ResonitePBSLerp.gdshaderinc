@@ -21,19 +21,19 @@ MapTexture2DOne(Occlusion)
 MapTexture2DOne(Occlusion1)
 
 uniform float _Lerp = 0.0;
-uniform vec4 _Color = vec4(1.0);
-uniform vec4 _Color1 = vec4(1.0);
+uniform vec4 _Color : source_color = vec4(1.0);
+uniform vec4 _Color1 : source_color = vec4(1.0);
 uniform float _NormalScale = 1.0;
 uniform float _NormalScale1 = 1.0;
-uniform vec4 _EmissionColor = vec4(0.0);
-uniform vec4 _EmissionColor1 = vec4(0.0);
+uniform vec4 _EmissionColor : source_color = vec4(0.0);
+uniform vec4 _EmissionColor1 : source_color = vec4(0.0);
 uniform float _AlphaClip = 0.5;
 
 #ifdef PBS_SPECULAR
 ColorTexture2DWhite(SpecularMap)
 ColorTexture2DWhite(SpecularMap1)
-uniform vec4 _SpecularColor = vec4(1.0, 1.0, 1.0, 0.5);
-uniform vec4 _SpecularColor1 = vec4(1.0, 1.0, 1.0, 0.5);
+uniform vec4 _SpecularColor : source_color = vec4(1.0, 1.0, 1.0, 0.5);
+uniform vec4 _SpecularColor1 : source_color = vec4(1.0, 1.0, 1.0, 0.5);
 #else
 MapTexture2DZero(MetallicMap)
 MapTexture2DZero(MetallicMap1)

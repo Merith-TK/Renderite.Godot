@@ -366,7 +366,7 @@ public class MaterialManager
             case ZWriteProperty:
             {
                 var asInt = (int)value;
-                var variantValue = asInt == 1 ? ShaderVariant.ZWriteOff : ShaderVariant.ZWriteOn;
+                var variantValue = asInt == 0 ? ShaderVariant.ZWriteOff : ShaderVariant.ZWriteOn;
                 materialTarget.ChangeBaseShader(variantValue, ShaderVariant.ZWriteMask);
                 break;
             }

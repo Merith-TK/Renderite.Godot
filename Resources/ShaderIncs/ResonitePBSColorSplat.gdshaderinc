@@ -25,15 +25,15 @@ MapTexture2DOne(PackedEmissionMap)
 MapTexture2DZero(PackedNormalMap01)
 MapTexture2DZero(PackedNormalMap23)
 
-uniform vec4 _Color = vec4(1.0);
-uniform vec4 _Color1 = vec4(1.0);
-uniform vec4 _Color2 = vec4(1.0);
-uniform vec4 _Color3 = vec4(1.0);
+uniform vec4 _Color : source_color = vec4(1.0);
+uniform vec4 _Color1 : source_color = vec4(1.0);
+uniform vec4 _Color2 : source_color = vec4(1.0);
+uniform vec4 _Color3 : source_color = vec4(1.0);
 uniform float _HeightTransitionRange = 0.1;
-uniform vec4 _EmissionColor = vec4(0.0);
-uniform vec4 _EmissionColor1 = vec4(0.0);
-uniform vec4 _EmissionColor2 = vec4(0.0);
-uniform vec4 _EmissionColor3 = vec4(0.0);
+uniform vec4 _EmissionColor : source_color = vec4(0.0);
+uniform vec4 _EmissionColor1 : source_color = vec4(0.0);
+uniform vec4 _EmissionColor2 : source_color = vec4(0.0);
+uniform vec4 _EmissionColor3 : source_color = vec4(0.0);
 uniform float _NormalScale1 = 1.0;
 uniform float _NormalScale2 = 1.0;
 uniform float _NormalScale3 = 1.0;
@@ -46,10 +46,10 @@ ColorTexture2DWhite(SpecularMap)
 ColorTexture2DWhite(SpecularMap1)
 ColorTexture2DWhite(SpecularMap2)
 ColorTexture2DWhite(SpecularMap3)
-uniform vec4 _SpecularColor = vec4(0.5);
-uniform vec4 _SpecularColor1 = vec4(0.5);
-uniform vec4 _SpecularColor2 = vec4(0.5);
-uniform vec4 _SpecularColor3 = vec4(0.5);
+uniform vec4 _SpecularColor : source_color = vec4(0.5);
+uniform vec4 _SpecularColor1 : source_color = vec4(0.5);
+uniform vec4 _SpecularColor2 : source_color = vec4(0.5);
+uniform vec4 _SpecularColor3 : source_color = vec4(0.5);
 #else
 uniform float _NormalScale = 1.0;
 #define _COLORSPLAT_NORMAL_SCALE_0 _NormalScale
