@@ -173,7 +173,7 @@ varying vec3 xsMatcap;
 varying vec3 xsDiffuseShare; // the part of ALBEDO that isn't the matcap
 varying float xsRoughness;   // XSToon's remapped roughness (metallicSmoothness.w)
 
-#define XSUV(set) ((set) < 0.5 ? UV : UV2)
+#define XSUV(set) (int(set) == 0 ? UV : UV2)
 
 float XSDither8x8Bayer(int x, int y)
 {
