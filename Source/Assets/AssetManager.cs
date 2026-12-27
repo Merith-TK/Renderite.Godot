@@ -101,6 +101,12 @@ public class AssetManager
                     PackerMemoryPool.Instance.Return(shaderUnload);
                     break;
                 }
+            case UnloadMaterialPropertyBlock unloadMaterialPropertyBlock:
+                {
+                    MaterialManager.Handle(unloadMaterialPropertyBlock);
+                    PackerMemoryPool.Instance.Return(unloadMaterialPropertyBlock);
+                    break;
+                }
             case MaterialPropertyIdRequest materialPropertyIdRequest:
                 {
                     MaterialManager.Handle(materialPropertyIdRequest);

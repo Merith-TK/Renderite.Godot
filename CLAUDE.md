@@ -16,6 +16,8 @@ An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the
 - **Shared memory**: bulk data arrives as buffer descriptors, read with `SharedMemoryAccessor.Instance.AccessData`. The spans point at host-owned memory; copy anything kept past the handler. Commands are pooled: `PackerMemoryPool.Instance.Return` them once and don't use them afterwards.
 - **Materials**: Godot fixes blend/cull/depth/stencil state per shader, so `MaterialInstance` maps Unity's render-state properties to `ShaderVariant` bits and `ShaderInstance` compiles one shader per combination via `#define`s. A new render state needs the bits, the define, and a matching `Resources/ShaderIncs/` include.
 - **Mesh variants**: Unity geometry shaders are replaced by pre-expanded meshes (`MeshAsset.GetVariantMesh`), chosen by shader name in `ShaderInstance.MeshVariants`.
+- **Draw order**: Unity sorts transparent renderers by `sortingOrder`, then queue, then distance. `MeshInstance` turns the first into godot's sorting offset, and draws meshes with several transparent surfaces as one instance per surface (`MeshAsset.GetLayerMesh`), because godot only sorts whole instances.
+- **Property blocks**: Unity's per renderer material overrides, UI images get their texture this way. Godot has no equivalent for textures, so `MaterialInstance.Acquire` keeps a copy of the material per `PropertyBlock`.
 - **Coordinates**: Unity is left-handed, so X is flipped. In `TransformHelpers`, `ToGodot`/`ToRenderite` convert; the `*Literal` versions don't (use them for scale).
 
 ## Building

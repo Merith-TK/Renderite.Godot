@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -48,6 +49,7 @@ public class MaterialManager
     public Dictionary<string, ShaderInstance> Shaders = new();
     public Dictionary<int, ShaderInstance> ShaderMap = new();
     public Dictionary<int, MaterialInstance> Materials = new();
+    public readonly ConcurrentDictionary<int, PropertyBlock> PropertyBlocks = new();
     
     private static string ShaderPath(string shaderName) => $"res://Resources/Shaders/{shaderName}.gdshader";
 
@@ -101,6 +103,10 @@ public class MaterialManager
         };
         RendererManager.Instance.BackgroundMessagingManager.SendCommand(result);
     }
+    public void Handle(UnloadMaterialPropertyBlock command)
+    {
+        if (PropertyBlocks.TryRemove(command.assetId, out var block)) block.Cleanup();
+    }
     public void Handle(ShaderUnload command)
     {
         ShaderMap.Remove(command.assetId);
@@ -127,10 +133,8 @@ public class MaterialManager
     {
         var instanceChangedBuffer = new BitSpan(SharedMemoryAccessor.Instance.AccessData(command.instanceChangedBuffer));
         var reader = new MaterialUpdateReader(command, instanceChangedBuffer);
-        /*
-        MaterialPropertyBlockAsset target2 = (MaterialPropertyBlockAsset) null;
-        */
         MaterialInstance materialTarget = null;
+        PropertyBlock blockTarget = null;
         var isMaterialPropertyBlock = false;
         var updateCount = 0;
         bool? instanceChanged = null;
@@ -147,9 +151,11 @@ public class MaterialManager
                 instanceChanged = false;
                 if (isMaterialPropertyBlock)
                 {
-                    instanceChanged = true;
-                    //target2 = this.PropertyBlocks.GetAsset(update.propertyID);
-                    //nullable1 = new bool?(target2.EnsureInstance());
+                    if (!PropertyBlocks.TryGetValue(update.propertyID, out blockTarget))
+                    {
+                        PropertyBlocks[update.propertyID] = blockTarget = new PropertyBlock();
+                        instanceChanged = true;
+                    }
                 }
                 else
                 {
@@ -164,29 +170,28 @@ public class MaterialManager
             }
             else if (isMaterialPropertyBlock)
             {
-                //TODO
-                instanceChanged = true;
-                //bool? nullable2 = nullable1;
-                //nullable1 = this.HandlePropertyBlockUpdate(ref reader, ref update, target2) ? new bool?(true) : nullable2;
+                var name = PropertyIdMap[update.propertyID];
                 switch (update.updateType)
                 {
                     case MaterialPropertyUpdateType.SetFloat:
-                        reader.ReadFloat();
+                        blockTarget.SetValue(name, reader.ReadFloat());
                         break;
                     case MaterialPropertyUpdateType.SetFloat4:
-                        reader.ReadVector();
+                        blockTarget.SetValue(name, reader.ReadVector());
                         break;
                     case MaterialPropertyUpdateType.SetFloat4x4:
-                        reader.ReadMatrix();
+                        blockTarget.SetValue(name, reader.ReadMatrix());
                         break;
                     case MaterialPropertyUpdateType.SetFloatArray:
-                        reader.AccessFloatArray();
+                        blockTarget.SetValue(name, reader.AccessFloatArray().ToArray());
                         break;
                     case MaterialPropertyUpdateType.SetFloat4Array:
-                        reader.AccessVectorArray();
+                        blockTarget.SetValue(name, reader.AccessVectorArray().ToArray());
                         break;
                     case MaterialPropertyUpdateType.SetTexture:
-                        reader.ReadInt();
+                        var texture = reader.ReadInt();
+                        blockTarget.TextureIds[update.propertyID] = texture;
+                        blockTarget.SetTexture(update.propertyID, RendererManager.Instance.AssetManager.TextureManager.Get(texture));
                         break;
                 }
             }
@@ -286,8 +291,8 @@ public class MaterialManager
     public static void ApplyRenderQueue(MaterialInstance materialTarget, int queue)
     {
         var relative = queue >= 2500 ? queue - 3000 : queue - 2000;
-        materialTarget.RenderQueue = queue;
         materialTarget.RenderPriority = Mathf.Clamp(relative, -128, 127);
+        materialTarget.RenderQueue = queue;
     }
 
     /// <summary>

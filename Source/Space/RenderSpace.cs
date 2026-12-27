@@ -273,12 +273,9 @@ public partial class RenderSpace : Node3D
             var mesh = list[meshState.renderableIndex];
             var assetId = meshState.meshAssetId;
             mesh.Mesh = RendererManager.Instance.AssetManager.GetMesh(assetId);
-            mesh.SortingOrder = meshState.sortingOrder;
+            mesh.SetSortingOrder(meshState.sortingOrder, IsOverlay);
             mesh.ShadowCasting = meshState.shadowCastMode.ToGodot();
             //MotionVectorGenerationMode is ignored, seems unity specific
-            //RenderingServer.InstanceSetPivotData(mesh.InstanceRid, 1e-16f * meshState.sortingOrder, true);
-            //TODO: sorting order
-            //godot has a sorting offset, but this is a float that changes the depth of the fragment
             if (meshState.materialCount >= 0)
             {
                 var matArray = new MaterialInstance[meshState.materialCount];
@@ -287,18 +284,16 @@ public partial class RenderSpace : Node3D
                     var matId = materials[materialsIndex++];
                     var mat = RendererManager.Instance.AssetManager.MaterialManager.Materials.GetValueOrDefault(matId);
                     matArray[i] = mat;
-                    //RenderingServer.InstanceSetSurfaceOverrideMaterial(mesh.InstanceRid, i, mat?.MaterialRid ?? new Rid());
                 }
                 mesh.Materials = matArray;
-                mesh.UpdateMaterials();
                 if (meshState.materialPropertyBlockCount >= 0)
                 {
-                    for (var i = 0; i < meshState.materialPropertyBlockCount; i++)
-                    {
-                        var matId = materials[materialsIndex++];
-                        //TODO: same thing for property blocks
-                    }
+                    var blocks = new PropertyBlock[meshState.materialPropertyBlockCount];
+                    for (var i = 0; i < blocks.Length; i++)
+                        blocks[i] = RendererManager.Instance.AssetManager.MaterialManager.PropertyBlocks.GetValueOrDefault(materials[materialsIndex++]);
+                    mesh.PropertyBlocks = blocks;
                 }
+                mesh.UpdateMaterials();
             }
         }
     }

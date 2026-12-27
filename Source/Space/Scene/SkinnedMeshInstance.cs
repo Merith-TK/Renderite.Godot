@@ -6,6 +6,9 @@ namespace Renderite.Godot.Source.Scene;
 
 public class SkinnedMeshInstance : MeshInstance
 {
+    //every layer would need its own skeleton and blend shapes
+    protected override bool CanSplitLayers => false;
+
     public class Bone
     {
         public TransformNode Node;
