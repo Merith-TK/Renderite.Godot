@@ -16,8 +16,19 @@
 #define UnitySpace(v) ((v) * vec3(-1.0, 1.0, 1.0))
 
 // PBS_TRANSPARENT: the unity shader uses "alpha" in its surface pragma
+// for unity's PBS lighting that means premultiplied alpha: only the diffuse part fades, reflections and emission stay.
+// call it after PBSApplyLighting
 #ifdef PBS_TRANSPARENT
-#define PBSApplyAlpha(a) ALPHA = a
+render_mode blend_premul_alpha;
+#ifdef PBS_SPECULAR
+#define PBSMetalReflectivity max(ALBEDO.r, max(ALBEDO.g, ALBEDO.b))
+#else
+#define PBSMetalReflectivity 1.0
+#endif
+#define PBSApplyAlpha(a) \
+    float _pbsReflectivity = mix(0.16 * SPECULAR * SPECULAR, PBSMetalReflectivity, METALLIC); \
+    ALBEDO *= mix(a, 1.0, METALLIC); \
+    ALPHA = mix(a, 1.0, _pbsReflectivity)
 #else
 #define PBSApplyAlpha(a)
 #endif
@@ -74,6 +85,7 @@ struct PBSLighting
     float metallic;
     float roughness;
     float specular;
+    vec3 specularColor;
 };
 
 // surface: metallic setup = (metallic, unused, unused, smoothness), specular setup (PBS_SPECULAR) = (specular rgb, smoothness)
@@ -82,10 +94,12 @@ PBSLighting PBSResolveLighting(vec3 albedo, vec4 surface)
     PBSLighting l;
     #ifdef PBS_SPECULAR
     SpecularToMetallic(albedo, surface.rgb, l.albedo, l.metallic, l.specular);
+    l.specularColor = surface.rgb;
     #else
     l.albedo = albedo;
     l.metallic = surface.r;
     l.specular = 0.5;
+    l.specularColor = vec3(0.0);
     #endif
     l.roughness = 1.0 - surface.a;
     return l;
@@ -96,10 +110,45 @@ PBSLighting PBSResolveLightingSpecular(vec3 albedo, vec4 surface)
 {
     PBSLighting l;
     SpecularToMetallic(albedo, surface.rgb, l.albedo, l.metallic, l.specular);
+    l.specularColor = surface.rgb;
     l.roughness = 1.0 - surface.a;
     return l;
 }
 
-#define PBSApplyLighting(l) ALBEDO = l.albedo; METALLIC = l.metallic; ROUGHNESS = l.roughness; SPECULAR = l.specular
+#ifdef PBS_SPECULAR
+// metallic can't express a specular color that's tinted differently from the diffuse color. reflections of the environment have
+// to live with that, but lights use the actual color with the same GGX terms as godot
+varying vec3 pbsSpecularColor;
+
+void light()
+{
+    vec3 halfway = normalize(VIEW + LIGHT);
+    float nl = max(dot(NORMAL, LIGHT), 0.0);
+    float nv = max(dot(NORMAL, VIEW), 1e-4);
+    float nh = clamp(dot(NORMAL, halfway), 0.0, 1.0);
+    float lh = clamp(dot(LIGHT, halfway), 0.0, 1.0);
+    vec3 incoming = LIGHT_COLOR * ATTENUATION * nl;
+
+    DIFFUSE_LIGHT += incoming / PI;
+
+    float a = max(ROUGHNESS * ROUGHNESS, 0.002);
+    float d = (nh * a * a - nh) * nh + 1.0;
+    float distribution = a * a / (PI * d * d);
+    float visibility = 0.5 / max(nl * (nv * (1.0 - a) + a) + nv * (nl * (1.0 - a) + a), 1e-5);
+    vec3 fresnel = pbsSpecularColor + (1.0 - pbsSpecularColor) * pow(1.0 - lh, 5.0);
+    SPECULAR_LIGHT += incoming * distribution * visibility * fresnel * SPECULAR_AMOUNT;
+}
+
+#define PBSApplySpecularColor(l) pbsSpecularColor = l.specularColor
+#else
+#define PBSApplySpecularColor(l)
+#endif
+
+#define PBSApplyLighting(l) \
+    ALBEDO = l.albedo; METALLIC = l.metallic; ROUGHNESS = l.roughness; SPECULAR = l.specular; \
+    PBSApplySpecularColor(l)
+
+// godot flips the normals of back faces, unity only does if the shader asks for it. use this for unity shaders that don't
+#define PBSKeepBackFaceNormal if (!FRONT_FACING) { NORMAL = -NORMAL; }
 
 #endif

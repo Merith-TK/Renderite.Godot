@@ -22,7 +22,10 @@
 
 #endif
 
-#if BLEND_MODE == 4
+#if BLEND_MODE == 3
+// unity's One, OneMinusSrcAlpha
+render_mode blend_premul_alpha;
+#elif BLEND_MODE == 4
 render_mode blend_add;
 #elif BLEND_MODE == 5
 render_mode blend_mul;
@@ -31,6 +34,11 @@ render_mode blend_mul;
 #if BLEND_MODE == 0
 
 #define SetAlpha(a)
+
+#elif BLEND_MODE == 4
+
+// unity's One, One ignores alpha, while blend_add multiplies with it
+#define SetAlpha(a) ALPHA = 1.0
 
 #else
 

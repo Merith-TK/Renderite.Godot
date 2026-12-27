@@ -25,7 +25,12 @@ uniform float _AlphaClip = 0.5;
 
 #ifdef PBS_SPECULAR
 ColorTexture2DWhite(SpecularMap)
+#ifdef PBS_RAW_SPECULAR_COLOR
+// the unity shader doesn't list it as a property, so unity doesn't decode it from sRGB
+uniform vec4 _SpecularColor = vec4(0.0);
+#else
 uniform vec4 _SpecularColor : source_color = vec4(1.0, 1.0, 1.0, 0.5);
+#endif
 #else
 MapTexture2DZero(MetallicMap)
 uniform float _Metallic = 0.0;
