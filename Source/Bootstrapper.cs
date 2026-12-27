@@ -61,23 +61,44 @@ public class Bootstrapper
 
         _resoniteProcess.OutputDataReceived += (sender, e) =>
         {
-            if (e.Data != null) GD.Print($"[Resonite] {e.Data}");
+            if (e.Data != null) WhileRunning(() => GD.Print($"[Resonite] {e.Data}"));
         };
         _resoniteProcess.ErrorDataReceived += (sender, e) =>
         {
-            if (e.Data != null) GD.PrintErr($"[Resonite] {e.Data}");
+            if (e.Data != null) WhileRunning(() => GD.PrintErr($"[Resonite] {e.Data}"));
         };
         _resoniteProcess.Exited += (sender, e) =>
         {
             ResoniteQuit = true;
-            GD.Print($"Resonite process quit with code {_resoniteProcess.ExitCode}.");
-            _onExit?.Invoke();
+            WhileRunning(() =>
+            {
+                GD.Print($"Resonite process quit with code {_resoniteProcess.ExitCode}.");
+                _onExit?.Invoke();
+            });
         };
 
         GD.Print($"Starting Resonite with args {startInfo.Arguments}");
         _resoniteProcess.Start();
         _resoniteProcess.BeginOutputReadLine();
         _resoniteProcess.BeginErrorReadLine();
+    }
+
+    private readonly object _lock = new();
+    private volatile bool _stopped;
+    /// <summary>
+    /// For other threads: Resonite can outlive the renderer for a moment, and using anything of godot after it closed crashes
+    /// </summary>
+    private void WhileRunning(Action action)
+    {
+        lock (_lock)
+            if (!_stopped) action();
+    }
+    /// <summary>
+    /// Call this before godot closes
+    /// </summary>
+    public void Stop()
+    {
+        lock (_lock) _stopped = true;
     }
 
     public bool TryGetQueueConnection(out string queueName, out long queueCapacity)
@@ -99,7 +120,7 @@ public class Bootstrapper
     {
         new Thread(() =>
         {
-            while (true)
+            while (!_stopped)
             {
                 try
                 {

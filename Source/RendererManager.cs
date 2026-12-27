@@ -101,6 +101,24 @@ public partial class RendererManager : Node
         }
     }
 
+    public override void _ExitTree()
+    {
+        base._ExitTree();
+        _bootstrapper?.Stop();
+
+        //the messaging threads run until the process ends. a command that waits for the rendering server when godot closes would
+        //wait forever, and godot for it. so let the current ones finish, which needs this thread, and ignore the rest
+        _closing = true;
+        var timeout = System.Diagnostics.Stopwatch.StartNew();
+        while (Volatile.Read(ref _runningCommands) > 0 && timeout.ElapsedMilliseconds < 5000)
+        {
+            RenderingServer.ForceSync();
+            Thread.Sleep(1);
+        }
+    }
+    private volatile bool _closing;
+    private int _runningCommands;
+
     public void RequestShutdown()
     {
         GD.Print("Requesting shutdown...");
@@ -215,6 +233,18 @@ public partial class RendererManager : Node
 
     private void HandleRenderCommand(RendererCommand command, int size)
     {
+        Interlocked.Increment(ref _runningCommands);
+        try
+        {
+            if (!_closing) HandleRenderCommand(command);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _runningCommands);
+        }
+    }
+    private void HandleRenderCommand(RendererCommand command)
+    {
         if (command is KeepAlive) return;
 
         if (!_initReceived)
@@ -267,6 +297,7 @@ public partial class RendererManager : Node
 
     private void HandleMessagingFailure(Exception ex)
     {
+        if (_closing) return;
         GD.Print("Exception in messaging system:\n" + ex);
     }
 

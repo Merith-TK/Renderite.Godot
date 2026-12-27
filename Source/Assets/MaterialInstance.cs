@@ -150,6 +150,26 @@ public class MaterialInstance
             UpdateStencil();
         }
     }
+    public int StencilReadMask
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            UpdateStencil();
+        }
+    } = 255;
+    public int StencilWriteMask
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            UpdateStencil();
+        }
+    } = 255;
     public int ColorMask
     {
         get;
@@ -167,8 +187,8 @@ public class MaterialInstance
     /// - Keep doesn't write, Replace writes the reference
     /// - Increment/Decrement write ref +/- 1. If compared with Equal (the usual "push/pop mask" pattern), the comparison is
     ///   shifted so it still passes where the buffer equals the original ref (it also passes for values beyond it)
-    /// - Zero writes 0 (comparison is against 0 too), Invert is ignored
-    /// - Read/write masks are ignored
+    /// - Zero writes 0. The comparison is against 0 too, so Equal becomes "anything but 0". Invert is ignored
+    /// - Read/write masks are ignored, except for resonite's nested UI masks (ConvertNestedMask)
     /// </summary>
     private void UpdateStencil()
     {
@@ -193,6 +213,7 @@ public class MaterialInstance
             {
                 case 1:
                     write = true;
+                    if (compare == StencilCompare.Equal && reference != 0) compare = StencilCompare.NotEqual;
                     reference = 0;
                     break;
                 case 2:
@@ -215,6 +236,8 @@ public class MaterialInstance
             if (compare == StencilCompare.Always && !write) compare = null;
         }
 
+        if (ConvertNestedMask() is { } nested) (compare, write, reference) = nested;
+
         ShaderVariant variant = 0;
         if (compare.HasValue)
         {
@@ -223,6 +246,36 @@ public class MaterialInstance
             if (write) variant |= ShaderVariant.StencilWrite;
         }
         ChangeBaseShader(variant, ShaderVariant.StencilMask);
+    }
+
+    /// <summary>
+    /// Masks in resonite's UI can contain others. Each level has its own stencil bit, so level n has the reference 2^n - 1:
+    /// - a mask replaces it where the outer level is (read mask without its own bit)
+    /// - what's inside is drawn where all bits are set
+    /// - afterwards the mask's own bit is removed again
+    ///
+    /// Godot has no read/write masks, so level n is 256 - n in the buffer instead, and 0 is still outside of everything. That way
+    /// "outer level, but not outside" is a single comparison (code &lt;= buffer).
+    /// Removing an inner mask isn't possible like that, since it would also add the outer one outside of it. It stays until the
+    /// outermost mask is removed, which only matters if something of the outer level is drawn over it later
+    /// </summary>
+    /// <returns>null if this isn't such a mask</returns>
+    private (StencilCompare? compare, bool write, int reference)? ConvertNestedMask()
+    {
+        if (StencilRef is not (1 or 3 or 7 or 15 or 31 or 63 or 127)) return null;
+        var outer = StencilRef >> 1;
+        var outermost = outer == 0;
+        var code = 256 - System.Numerics.BitOperations.PopCount((uint)StencilRef);
+        return (StencilComp, StencilOp) switch
+        {
+            (8, 2) when outermost && StencilWriteMask == 1 => (StencilCompare.Always, true, code),
+            (3, 2) when StencilReadMask == outer && StencilWriteMask == StencilRef =>
+                (outermost ? StencilCompare.Always : StencilCompare.LessOrEqual, true, code),
+            (3, 0) when StencilReadMask == StencilRef => outermost ? (StencilCompare.NotEqual, false, 0) : (StencilCompare.Equal, false, code),
+            (3, 1) when StencilReadMask == StencilRef && StencilWriteMask == StencilRef - outer =>
+                outermost ? (StencilCompare.Always, true, 0) : (null, false, 0),
+            _ => null,
+        };
     }
 
     /// <summary>

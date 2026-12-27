@@ -13,5 +13,22 @@ stencil_mode STENCIL_MODE_ARGS;
 #ifdef COLOR_MASK_NONE
 #define ApplyColorMask ALPHA = 0.0;
 #else
+
+// godot only wants transparent materials to read stencil: opaque ones also draw to the depth prepass, which has no stencil, so
+// they would hide what's behind them even where the stencil test fails.
+// nested, because godot doesn't compile an #if with an undefined macro and not every shader defines BLEND_MODE
+#ifdef STENCIL_READ
+#ifdef BLEND_MODE
+#if BLEND_MODE == 0
+#define STENCIL_READ_OPAQUE
+#endif
+#endif
+#endif
+
+#ifdef STENCIL_READ_OPAQUE
+#define ApplyColorMask ALPHA = 1.0;
+#else
 #define ApplyColorMask
+#endif
+
 #endif

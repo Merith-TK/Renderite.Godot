@@ -233,7 +233,7 @@ public partial class QaMode : Node
             cull = (int)(variant & ShaderVariant.CullModeMask) >> 3,
             zTest = (int)(variant & ShaderVariant.ZTestMask) >> 5,
             zWrite = (int)(variant & ShaderVariant.ZWriteMask) >> 7,
-            stencil = new[] { material.StencilRef, material.StencilComp, material.StencilOp },
+            stencil = new[] { material.StencilRef, material.StencilComp, material.StencilOp, material.StencilReadMask, material.StencilWriteMask },
             colorMask = material.ColorMask,
             parameters = material.Parameters.Where(i => i.Value.VariantType is not Variant.Type.Rid)
                 .ToDictionary(i => i.Key.ToString(), i => i.Value.ToString()),
