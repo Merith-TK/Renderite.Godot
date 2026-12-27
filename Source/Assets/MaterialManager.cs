@@ -207,14 +207,8 @@ public class MaterialManager
                         break;
                     }
                     case MaterialPropertyUpdateType.SetRenderQueue:
-                    {
-                        //stencil effects depend on draw order, so map unity's render queue onto godot's render priority,
-                        //relative to the geometry (2000) or transparent (3000) queue. godot sorts opaque and transparent separately
-                        var queue = propertyId;
-                        var relative = queue >= 2500 ? queue - 3000 : queue - 2000;
-                        materialTarget.RenderPriority = Mathf.Clamp(relative, -128, 127);
+                        ApplyRenderQueue(materialTarget, propertyId);
                         break;
-                    }
                     case MaterialPropertyUpdateType.SetInstancing:
                     {
                         //not used?
@@ -229,108 +223,7 @@ public class MaterialManager
                     }
                     case MaterialPropertyUpdateType.SetFloat:
                     {
-                        var value = reader.ReadFloat();
-                        switch (propertyId)
-                        {
-                            //_SrcBlend
-                            case SrcBlendProperty:
-                            {
-                                materialTarget.UseBlendMode = true;
-                                materialTarget.SourceBlendProp = value;
-                                break;
-                            }
-                            //_DstBlend
-                            case DstBlendProperty:
-                            {
-                                materialTarget.UseBlendMode = true;
-                                materialTarget.DestinationBlendProp = value;
-                                break;
-                            }
-                            //_ZTest
-                            case ZTestProperty:
-                            {
-                                /*
-                                   Less,
-                                   Greater,
-                                   LessOrEqual,
-                                   GreaterOrEqual,
-                                   Equal,
-                                   NotEqual,
-                                   Always,
-                                 */
-                                //TODO: godot has 3 ztest modes, either it's default, which does what you expect, inverted, which draws behind other objects, and disabled, which always draws
-                                //Less and LessOrEqual are essentially the same, and can map to default
-                                //Greater and GreaterOrEqual can map to inverted
-                                //NotEqual and Always can convert to Disabled
-                                //what the fuck do i map equal to
-                                var mode = 0;
-                                var asInt = (int)value;
-                                mode = asInt switch
-                                {
-                                    1 => 1,
-                                    3 => 1,
-                                    5 => 2,
-                                    6 => 2,
-                                    _ => 0,
-                                };
-                                switch (mode)
-                                {
-                                    case 0:
-                                        materialTarget.ChangeBaseShader(ShaderVariant.ZTestDefault, ShaderVariant.ZTestMask);
-                                        break;
-                                    case 1:
-                                        materialTarget.ChangeBaseShader(ShaderVariant.ZTestInvert, ShaderVariant.ZTestMask);
-                                        break;
-                                    case 2:
-                                        materialTarget.ChangeBaseShader(ShaderVariant.ZTestDisable, ShaderVariant.ZTestMask);
-                                        break;
-                                }
-                                break;
-                            }
-                            /*
-                            case OffsetUnitsProperty:
-                            {
-                                materialTarget.RenderPriority = (int)value;
-                                break;
-                            }
-                            */
-                            case CullProperty:
-                            {
-                                var asInt = (int)value;
-                                var variantValue = asInt switch
-                                {
-                                    1 => ShaderVariant.CullModeFront,
-                                    2 => ShaderVariant.CullModeBack,
-                                    _ => ShaderVariant.CullModeOff,
-                                };
-                                materialTarget.ChangeBaseShader(variantValue, ShaderVariant.CullModeMask);
-                                break;
-                            }
-                            case ZWriteProperty:
-                            {
-                                var asInt = (int)value;
-                                var variantValue = asInt == 1 ? ShaderVariant.ZWriteOff : ShaderVariant.ZWriteOn;
-                                materialTarget.ChangeBaseShader(variantValue, ShaderVariant.ZWriteMask);
-                                break;
-                            }
-                            case StencilProperty:
-                                materialTarget.StencilRef = (int)value;
-                                break;
-                            case StencilCompProperty:
-                                materialTarget.StencilComp = (int)value;
-                                break;
-                            case StencilOpProperty:
-                                materialTarget.StencilOp = (int)value;
-                                break;
-                            case ColorMaskProperty:
-                                materialTarget.ColorMask = (int)value;
-                                break;
-                            default:
-                            {
-                                materialTarget.SetValue(PropertyIdMap[propertyId], value);
-                                break;
-                            }
-                        }
+                        ApplyFloat(materialTarget, propertyId, reader.ReadFloat());
                         /*
                         if (propertyId == OffsetFactorProperty)
                         {
@@ -377,5 +270,123 @@ public class MaterialManager
         }
         if (instanceChanged.HasValue) reader.WriteInstanceChanged(instanceChanged.Value);
         RendererManager.Instance.BackgroundMessagingManager.SendCommand(new MaterialsUpdateBatchResult { updateBatchId = command.updateBatchId });
+    }
+
+    /// <summary>
+    /// Applies unity's render queue. Stencil effects depend on draw order, so it's mapped onto godot's render priority, relative
+    /// to the geometry (2000) or transparent (3000) queue. godot sorts opaque and transparent separately
+    /// </summary>
+    public static void ApplyRenderQueue(MaterialInstance materialTarget, int queue)
+    {
+        var relative = queue >= 2500 ? queue - 3000 : queue - 2000;
+        materialTarget.RenderPriority = Mathf.Clamp(relative, -128, 127);
+    }
+
+    /// <summary>
+    /// Applies a float property, which is either a render state (blending, culling, stencil...) or a shader uniform
+    /// </summary>
+    public static void ApplyFloat(MaterialInstance materialTarget, int propertyId, float value)
+    {
+        switch (propertyId)
+        {
+            //_SrcBlend
+            case SrcBlendProperty:
+            {
+                materialTarget.UseBlendMode = true;
+                materialTarget.SourceBlendProp = value;
+                break;
+            }
+            //_DstBlend
+            case DstBlendProperty:
+            {
+                materialTarget.UseBlendMode = true;
+                materialTarget.DestinationBlendProp = value;
+                break;
+            }
+            //_ZTest
+            case ZTestProperty:
+            {
+                /*
+                   Less,
+                   Greater,
+                   LessOrEqual,
+                   GreaterOrEqual,
+                   Equal,
+                   NotEqual,
+                   Always,
+                 */
+                //TODO: godot has 3 ztest modes, either it's default, which does what you expect, inverted, which draws behind other objects, and disabled, which always draws
+                //Less and LessOrEqual are essentially the same, and can map to default
+                //Greater and GreaterOrEqual can map to inverted
+                //NotEqual and Always can convert to Disabled
+                //what the fuck do i map equal to
+                var mode = 0;
+                var asInt = (int)value;
+                mode = asInt switch
+                {
+                    1 => 1,
+                    3 => 1,
+                    5 => 2,
+                    6 => 2,
+                    _ => 0,
+                };
+                switch (mode)
+                {
+                    case 0:
+                        materialTarget.ChangeBaseShader(ShaderVariant.ZTestDefault, ShaderVariant.ZTestMask);
+                        break;
+                    case 1:
+                        materialTarget.ChangeBaseShader(ShaderVariant.ZTestInvert, ShaderVariant.ZTestMask);
+                        break;
+                    case 2:
+                        materialTarget.ChangeBaseShader(ShaderVariant.ZTestDisable, ShaderVariant.ZTestMask);
+                        break;
+                }
+                break;
+            }
+            /*
+            case OffsetUnitsProperty:
+            {
+                materialTarget.RenderPriority = (int)value;
+                break;
+            }
+            */
+            case CullProperty:
+            {
+                var asInt = (int)value;
+                var variantValue = asInt switch
+                {
+                    1 => ShaderVariant.CullModeFront,
+                    2 => ShaderVariant.CullModeBack,
+                    _ => ShaderVariant.CullModeOff,
+                };
+                materialTarget.ChangeBaseShader(variantValue, ShaderVariant.CullModeMask);
+                break;
+            }
+            case ZWriteProperty:
+            {
+                var asInt = (int)value;
+                var variantValue = asInt == 1 ? ShaderVariant.ZWriteOff : ShaderVariant.ZWriteOn;
+                materialTarget.ChangeBaseShader(variantValue, ShaderVariant.ZWriteMask);
+                break;
+            }
+            case StencilProperty:
+                materialTarget.StencilRef = (int)value;
+                break;
+            case StencilCompProperty:
+                materialTarget.StencilComp = (int)value;
+                break;
+            case StencilOpProperty:
+                materialTarget.StencilOp = (int)value;
+                break;
+            case ColorMaskProperty:
+                materialTarget.ColorMask = (int)value;
+                break;
+            default:
+            {
+                materialTarget.SetValue(PropertyIdMap[propertyId], value);
+                break;
+            }
+        }
     }
 }

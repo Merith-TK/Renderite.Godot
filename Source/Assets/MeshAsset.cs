@@ -221,6 +221,10 @@ public class MeshAsset
         };
     }
     /// <summary>
+    /// Converts unity tangents (x, y, z, w per vertex) to the array godot expects
+    /// </summary>
+    public static float[] ConvertTangents(float[] tangents) => tangents;
+    /// <summary>
     /// Whether a tangent survives godot's octahedral compression (unit length xyz, w = +-1)
     /// </summary>
     private static bool IsUnitTangent(Vector4 tangent) =>
@@ -655,7 +659,7 @@ public class MeshAsset
             {
                 form |= RenderingServer.ArrayFormat.FormatTangent;
                 baseArray[(int)Mesh.ArrayType.Tangent] =
-                    tangentList.SelectMany(i => new[] { i.X, i.Y, i.Z, i.W }).ToArray();
+                    ConvertTangents(tangentList.SelectMany(i => new[] { i.X, i.Y, i.Z, i.W }).ToArray());
             }
 
             if (usesColor)
