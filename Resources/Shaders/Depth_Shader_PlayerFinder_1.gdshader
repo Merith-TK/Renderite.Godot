@@ -18,6 +18,8 @@ uniform vec4 _PlayerColour = vec4(0.0, 1.0, 0.006896496, 0.0);
 uniform float _GlitchTiling = 0.0;
 uniform float _Smoothness = 0.0;
 uniform vec4 _Backgroundcolour : source_color = vec4(0.4117647, 0.4117647, 0.4117647, 0.0);
+// unity applies this to the UVs of the whole surface shader
+uniform vec4 _texcoord_ST = vec4(1.0, 1.0, 0.0, 0.0);
 uniform vec4 _Resolution = vec4(1.0, 1.0, 0.0, 0.0);
 
 // amplify's contrast node: scales each channel around 0.5 (alpha is kept)
@@ -29,15 +31,16 @@ vec4 CalculateContrast(float contrastValue, vec4 colorTarget)
 
 void fragment()
 {
-    vec2 staticUv = UV * _GlitchTiling + TIME * _ScrollSpeed.xy;
-    vec4 playerColor = SampleSTTexture(PlayerOnlyCamera, UV);
+    vec2 uv = UV * _texcoord_ST.xy + _texcoord_ST.zw;
+    vec2 staticUv = uv * _GlitchTiling + TIME * _ScrollSpeed.xy;
+    vec4 playerColor = SampleSTTexture(PlayerOnlyCamera, uv);
     vec4 staticColor = CalculateContrast(_StaticStrength, SampleTexture(OverlayStatic, staticUv));
 
     // color burn, then lighten
     vec4 burned = saturate(1.0 - (1.0 - staticColor) / playerColor);
     vec4 lightened = saturate(max(burned, _Backgroundcolour));
 
-    vec4 c = _PlayerColour * lightened * SampleTexture(PixelTexture, UV * _Resolution.xy);
+    vec4 c = _PlayerColour * lightened * SampleTexture(PixelTexture, uv * _Resolution.xy);
 
     EMISSION = c.rgb;
     PBSKeepBackFaceNormal

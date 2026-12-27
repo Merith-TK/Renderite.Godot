@@ -140,16 +140,23 @@ void PBSResolveAmbient(inout PBSLighting l, float ndv, float occlusion)
     float smoothness = 1.0 - l.roughness;
     float grazing = clamp(smoothness + l.reflectivity, 0.0, 1.0);
     float a = l.roughness * l.roughness;
+    #ifdef PBS_TOON_REFLECTION
+    // ToonBRDF_Indirect
+    vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - clamp(ndv, 0.0, 1.0), 4.0)) * occlusion;
+    #else
     vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - clamp(ndv, 0.0, 1.0), 5.0)) / (a * a + 1.0) * occlusion;
+    #endif
 
     float reflected, slope;
     float wanted = GodotReflectionF0(l.roughness, ndv, dot(reflection, average), reflected, slope);
 
     // the f0 metallic provides (albedo * metallic, with albedo * (1 - metallic) staying the same). less metallic if that's
-    // too much already. godot also doesn't reflect less than metallic at grazing angles, even if f0 is black
+    // too much already, and SPECULAR provides the rest
     float diffuse = max(dot(l.albedo, average) * (1.0 - l.metallic), 1e-5);
-    l.metallic = min(l.metallic, min(wanted / (wanted + diffuse), 50.0 * wanted));
+    l.metallic = min(l.metallic, wanted / (wanted + diffuse));
     float dielectric = max(wanted - diffuse * l.metallic / (1.0 - l.metallic), 0.0);
+    // godot doesn't reflect less than metallic at grazing angles, even if f0 is black
+    l.metallic = min(l.metallic, 50.0 * wanted);
     l.specular = sqrt(dielectric / (1.0 - l.metallic) / 0.16);
 
     float scale = max((1.0 - l.metallic) * occlusion + l.metallic * slope, 1e-3);

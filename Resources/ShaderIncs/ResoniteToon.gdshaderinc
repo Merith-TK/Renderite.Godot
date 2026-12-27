@@ -41,14 +41,14 @@ vec3 ToonFresnel(vec3 diffColor, vec3 viewDir, vec3 normal)
     return ((_FresnelStrength * 5.0) * fresnel) * _FresnelTint.rgb;
 }
 
-// stands in for unity's unity_NHxRoughness lookup texture (BRDF3): normalized phong in RDF form (BRDF * PI) on R.L,
-// with unity's RoughnessToSpecPower exponent, clamped to the LUT's range of 16. x = (R.L)^4, as unity passes it
+// stands in for unity's built-in unity_NHxRoughness lookup texture (BRDF3), which has a range of 16. it's strength * (R.L)^n,
+// with both fitted to the texture's contents (they don't follow RoughnessToSpecPower). rlPow4 = (R.L)^4, as unity passes it
 float ToonNHxRoughness(float rlPow4, float perceptualRoughness)
 {
-    float rl = pow(max(rlPow4, 0.0), 0.25);
-    float roughness = perceptualRoughness * perceptualRoughness;
-    float specPower = max(2.0 / max(roughness * roughness, 1e-4) - 2.0, 1e-4);
-    return min((specPower + 2.0) * 0.5 * pow(rl, specPower), 16.0);
+    float r = log(max(perceptualRoughness, 0.05));
+    float n = exp(((-0.3587 * r - 1.6303) * r - 4.3425) * r + 0.7992);
+    float strength = exp(((-0.3852 * r - 1.7547) * r - 3.7987) * r - 1.3556);
+    return min(strength * pow(clamp(rlPow4, 0.0, 1.0), n * 0.25), 16.0);
 }
 
 // direct specular, stepped

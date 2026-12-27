@@ -61,13 +61,9 @@ void fragment()
 
     vec4 col = mix(nearColor, farColor, fresnel);
 
-    // unity only does this in the behind pass
     #ifdef _MUL_ALPHA_INTENSITY
-    if (behind)
-    {
-        float mulfactor = (col.r + col.g + col.b) * 0.3333333;
-        col.a *= mulfactor * mulfactor;
-    }
+    float mulfactor = (col.r + col.g + col.b) * 0.3333333;
+    col.a *= mulfactor * mulfactor;
     #endif
 
     ALBEDO = col.rgb;

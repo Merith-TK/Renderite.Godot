@@ -21,7 +21,8 @@ void fragment()
 {
     vec3 n = NORMAL;
     #ifdef _NORMALMAP
-    n = TangentToViewNormal(UnpackScaleNormal(SampleSTTexture(NormalMap, UV), 1.0));
+    // unity applies the tiling in both the vertex and fragment shader
+    n = TangentToViewNormal(UnpackScaleNormal(SampleSTTexture(NormalMap, UV * _NormalMap_ST.xy + _NormalMap_ST.zw), 1.0));
     #endif
 
     // no UnitySpace here: X points to the right of the screen in both engines' view space
