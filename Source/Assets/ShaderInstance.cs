@@ -234,6 +234,7 @@ public class ShaderInstance
                         _ => "read",
                     };
                     code.Append($"#define STENCIL_MODE_ARGS {flags}, {compareKeyword}, {reference}\n");
+                    if (read) code.Append("#define STENCIL_READ\n");
                 }
 
                 if ((variant & ShaderVariant.ColorMaskNone) != 0) code.Append("#define COLOR_MASK_NONE\n");

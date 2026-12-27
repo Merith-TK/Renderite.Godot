@@ -27,7 +27,9 @@ public class MaterialManager
         StencilOpProperty = 9,
         ColorMaskProperty = 10,
         SrcBlendBaseProperty = 11,
-        DstBlendBaseProperty = 12
+        DstBlendBaseProperty = 12,
+        StencilReadMaskProperty = 13,
+        StencilWriteMaskProperty = 14
         ;
     public static readonly List<StringName> PropertyIdMap = 
     [
@@ -44,6 +46,8 @@ public class MaterialManager
         "_ColorMask",
         "_SrcBlendBase", //XSToon2.0's names for _SrcBlend and _DstBlend
         "_DstBlendBase",
+        "_StencilReadMask",
+        "_StencilWriteMask",
     ];
 
     public Dictionary<string, ShaderInstance> Shaders = new();
@@ -388,6 +392,12 @@ public class MaterialManager
                 break;
             case StencilOpProperty:
                 materialTarget.StencilOp = (int)value;
+                break;
+            case StencilReadMaskProperty:
+                materialTarget.StencilReadMask = (int)value;
+                break;
+            case StencilWriteMaskProperty:
+                materialTarget.StencilWriteMask = (int)value;
                 break;
             case ColorMaskProperty:
                 materialTarget.ColorMask = (int)value;
