@@ -28,7 +28,8 @@ void light()
     vec3 lightColor = LIGHT_COLOR * ATTENUATION / PI;
     float nl = max(dot(NORMAL, LIGHT), 0.0);
     DIFFUSE_LIGHT += lightColor * nl;
-    if (nl > 0.0) SPECULAR_LIGHT += lightColor * _SpecColor.rgb * pow(max(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0), _Shininess * 128.0);
+    // highlights sharper than this fall between the vertices in unity
+    if (nl > 0.0 && _Shininess <= 1.0) SPECULAR_LIGHT += lightColor * _SpecColor.rgb * pow(max(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0), _Shininess * 128.0);
 }
 
 #endif

@@ -213,7 +213,9 @@ void fragment()
 #else
     // unity draws the triangles as line strips v0 -> v1 -> v2 (not closing the triangle), 1 pixel wide
     vec3 lineDistances = WireframeScreenDistances(wireframeBarycentric);
-    if (min(lineDistances.z, lineDistances.x) > 1.4) discard; // antialiased lines are sqrt(2) pixels wide
+    // unity draws two edges of each triangle as lines, sqrt(2) pixels wide with antialiasing. they reach into the
+    // neighboring triangle, so both sides draw their half here
+    if (min(lineDistances.x, min(lineDistances.y, lineDistances.z)) > 1.4) discard;
 #endif
 
     vec4 albedo = SampleTexture(MainTex, XSUV(_UVSetAlbedo) * _MainTex_ST.xy + _MainTex_ST.zw) * _Color;

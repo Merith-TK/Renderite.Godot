@@ -41,19 +41,32 @@ void fragment()
     #endif
 
     #if defined(_POLARUV)
-    vec2 uv = PolarMapping(i.texcoord * 2.0 - 1.0, _ST, _PolarPow);
+    // unity's PolarMapping, the derivatives are picked so the angle wrap doesn't drop to the smallest mip
+    vec2 uv = PolarUV(UV * 2.0 - 1.0, _PolarPow) * _ST.xy + _ST.zw;
+    vec2 wrappedUv = vec2(fmod((abs(uv.x) + 0.5), 1.0), uv.y); // fmod is a macro, keep the parentheses
+    vec2 uvddx = dFdx(uv);
+    vec2 uvddy = dFdy(uv);
+    vec2 wrappedDdx = dFdx(wrappedUv);
+    vec2 wrappedDdy = dFdy(wrappedUv);
+    if (length(wrappedDdx) + length(wrappedDdy) < length(uvddx) + length(uvddy))
+    {
+        uvddx = wrappedDdx;
+        uvddy = wrappedDdy;
+    }
     #else
     vec2 uv = UV * _ST.xy + _ST.zw;
     #endif
 
     #if defined(_OFFSET_TEXTURE)
-    //vec4 offset = tex2D(_OffsetTex, TRANSFORM_TEX(i.texcoord, _OffsetTex));
-    vec4 offset = SampleTexture(OffsetTex, UV);
+    vec4 offset = SampleSTTexture(OffsetTex, UV);
     uv += offset.xy * _OffsetMagnitude.xy;
     #endif
 
-    //removed grad sample
+    #if defined(_POLARUV)
+    vec4 col = _ApplyTextureProfile(_SampleTextureGrad(_Tex_Nearest, _Tex_Anisotropic, _Tex_Linear, uv, _Tex_Flags, uvddx, uvddy), _Tex_Flags, _Tex_Decoded);
+    #else
     vec4 col = SampleTexture(Tex, uv);
+    #endif
 
     #if defined(_TEXTURE_NORMALMAP)
     col = vec4(UnpackScaleNormal(col, 1.0) * 0.5 + 0.5, 1.0);
@@ -70,7 +83,7 @@ void fragment()
     #endif
     
     #if defined(_MASK_TEXTURE_MUL) || defined(_MASK_TEXTURE_CLIP)
-    vec4 mask = SampleTexture(MaskTex, UV);
+    vec4 mask = SampleSTTexture(MaskTex, UV);
 
     float mul = (mask.r + mask.g + mask.b) * 0.3333333 * mask.a;
 

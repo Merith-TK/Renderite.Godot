@@ -27,7 +27,8 @@ void fragment()
     vec3 viewNormal = normalize(NORMAL);
 #endif
     // unity divides by the clip space w, which is the eye depth
-    grabUv -= (viewNormal.xy / FragmentDepth) * _RefractionStrength;
+    // (V = 0 is at the top in SCREEN_UV and at the bottom in unity's grab texture, so y is negated)
+    grabUv -= (vec2(viewNormal.x, -viewNormal.y) / FragmentDepth) * _RefractionStrength;
 #endif
     FilterOutput(FilterBlur(grabUv, UV, FilterDepthFade(grabUv)))
 }
