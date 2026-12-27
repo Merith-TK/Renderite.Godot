@@ -5,7 +5,6 @@ render_mode unshaded;
 // projects an equirectangular texture (or a cubemap) along a direction: the view direction in object (_VIEW) or world
 // (_WORLD_VIEW) space, the inverted normal (_NORMAL), or a perspective frustum over the UVs (_PERSPECTIVE).
 // all the direction math is done in unity space, so the projection matches the unity renderer.
-// NOTE: TextureManager doesn't upload cubemaps yet, so CUBEMAP / CUBEMAP_LOD sample nothing (black) for now
 #include "res://Resources/ShaderIncs/ResoniteBlendMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteZTestMode.gdshaderinc"

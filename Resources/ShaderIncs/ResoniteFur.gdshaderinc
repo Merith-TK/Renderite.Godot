@@ -7,7 +7,7 @@
 //
 // Lighting: unity's 1.0 shaders light per vertex (main directional light, ambient, and some vertex lights in Advanced),
 // the 2.0 / 3.0 ones are BlinnPhong surface shaders. Here every light is done per pixel in light(), and godot does the
-// ambient of the surface shaders. Cubemap reflections (_Cube) sample nothing until cubemaps are uploaded.
+// ambient of the surface shaders.
 //
 // Define before including, one of:
 // - FUR_BASIC: FurFX Basic (1.0)

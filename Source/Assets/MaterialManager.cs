@@ -258,7 +258,7 @@ public class MaterialManager
                     }
                     case MaterialPropertyUpdateType.SetTexture:
                     {
-                        materialTarget.SetTexture(propertyId, RendererManager.Instance.AssetManager.TextureManager.Texture2Ds.GetValueOrDefault(reader.ReadInt()));
+                        materialTarget.SetTexture(propertyId, RendererManager.Instance.AssetManager.TextureManager.Get(reader.ReadInt()));
                         break;
                     }
                 }

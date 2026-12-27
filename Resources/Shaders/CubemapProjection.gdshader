@@ -1,8 +1,6 @@
 shader_type spatial;
 // Port of CubemapProjection.shader: unwraps a cubemap onto the mesh's UVs as an equirectangular image, rotated by _Rotation
 // (FLIP mirrors the direction)
-// NOTE: TextureManager doesn't upload cubemaps yet, so this samples nothing (black) for now, same as Projection360's
-// cubemap modes
 render_mode unshaded;
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
@@ -28,6 +26,6 @@ void fragment()
     dir *= -1.0;
 #endif
 
-    // unity space direction, like Projection360. whether the faces need mirroring depends on how cubemaps end up uploaded
+    // unity space direction, the faces are uploaded the way unity has them
     ALBEDO = texture(_Cube_Linear, dir).rgb;
 }

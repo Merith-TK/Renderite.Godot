@@ -1,8 +1,6 @@
 shader_type spatial;
 // Port of Volume/VolumeUnlit.shader ("Volume/Unlit"): ray marches a 3D texture inside the mesh's unit cube, with optional
 // slicing planes and highlight planes. See ResoniteVolume.gdshaderinc
-// TextureManager doesn't upload 3D textures yet, so until it does (and defines RENDERITE_TEXTURE3D here, with the C# side
-// binding _Volume) this renders nothing instead of marching an unbound texture
 
 #include "res://Resources/ShaderIncs/ResoniteBlendMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
@@ -34,9 +32,7 @@ shader_type spatial;
 #define SLICE_ITERATIONS 4
 #endif
 
-#ifdef RENDERITE_TEXTURE3D
 uniform sampler3D _Volume_Linear : filter_linear, repeat_disable;
-#endif
 
 uniform float _StepSize = 0.1;
 uniform float _Gain = 0.1;
@@ -82,9 +78,6 @@ void vertex()
 
 void fragment()
 {
-#ifndef RENDERITE_TEXTURE3D
-    discard;
-#else
     float sceneZ = SceneLinearDepth(_VolumeSceneDepth);
     float partZ = FragmentDepth;
 
@@ -166,5 +159,4 @@ void fragment()
 
     ALBEDO = acc.xyz;
     SetAlpha(1.0);
-#endif
 }

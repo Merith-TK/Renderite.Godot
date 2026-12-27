@@ -2,6 +2,8 @@ shader_type spatial;
 // Port of ToonShading/ToonStandard.shader, see ResoniteToon.gdshaderinc
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+// the surface always sets a normal map
+#define PBS_USE_NORMAL_MAP
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteToon.gdshaderinc"
 
@@ -28,5 +30,5 @@ void fragment()
     vec3 normal = UnpackScaleNormal(SampleTexture(BumpMap, uv), _BumpScale);
 
     ToonSetSurface(c.rgb, specGloss.rgb * _SpecColor.rgb, specGloss.a * _Glossiness, normal)
-    EMISSION = SampleTexture(EmissionMap, uv).rgb * _EmissionColor.rgb + ToonFresnel(toonDiffuse, VIEW, TangentToViewNormal(normal));
+    EMISSION = SampleTexture(EmissionMap, uv).rgb * _EmissionColor.rgb + ToonFresnel(toonDiffuse, VIEW, pbsNormal);
 }

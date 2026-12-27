@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.SharedMemory;
@@ -44,6 +45,7 @@ public class TextureEntry
 
     public int Width;
     public int Height;
+    public int Depth;
     public int MipmapCount;
     public TextureFormat Format;
 
@@ -53,6 +55,25 @@ public class TextureEntry
 public class TextureManager
 {
     public Dictionary<int, TextureEntry> Texture2Ds = new();
+    public Dictionary<int, TextureEntry> Texture3Ds = new();
+    public Dictionary<int, TextureEntry> Cubemaps = new();
+
+    /// <summary>
+    /// Finds the texture of a material property, whose id also contains the type of the texture
+    /// </summary>
+    public TextureEntry Get(int packedId)
+    {
+        if (packedId < 0) return null;
+        IdPacker<TextureAssetType>.Unpack(packedId, out var id, out var type);
+        //TODO: render textures, video textures and desktops
+        return type switch
+        {
+            TextureAssetType.Texture2D => Texture2Ds.GetValueOrDefault(id),
+            TextureAssetType.Texture3D => Texture3Ds.GetValueOrDefault(id),
+            TextureAssetType.Cubemap => Cubemaps.GetValueOrDefault(id),
+            _ => null,
+        };
+    }
 
     private TextureEntry GetOrCreate(int index)
     {
@@ -141,4 +162,115 @@ public class TextureManager
             Texture2Ds.Remove(command.assetId);
         }
     }
+
+    public static Rid CreateCubemap(IEnumerable<Image> faces) =>
+        RenderingServer.Texture2DLayeredCreate(new global::Godot.Collections.Array<Image>(faces), RenderingServer.TextureLayeredType.Cubemap);
+    public static Rid CreateTexture3D(IReadOnlyList<Image> slices) =>
+        RenderingServer.Texture3DCreate(slices[0].GetFormat(), slices[0].GetWidth(), slices[0].GetHeight(), slices.Count, false, new global::Godot.Collections.Array<Image>(slices));
+
+    //materials keep using the entry's rid, so it exists before the data arrives
+    public static TextureEntry CreateCubemapEntry() =>
+        new() { Rid = CreateCubemap(Enumerable.Range(0, 6).Select(_ => Image.CreateEmpty(4, 4, false, Image.Format.Rgb8))) };
+    public static TextureEntry CreateTexture3DEntry() =>
+        new() { Rid = CreateTexture3D([Image.CreateEmpty(4, 4, false, Image.Format.Rgb8)]) };
+
+    public static void Replace(TextureEntry entry, Rid newTexture)
+    {
+        RenderingServer.TextureReplace(entry.Rid, newTexture);
+        RenderingServer.FreeRid(newTexture);
+    }
+
+    private static TextureEntry GetOrCreate(Dictionary<int, TextureEntry> entries, int index, Func<TextureEntry> create)
+    {
+        if (!entries.TryGetValue(index, out var entry)) entries[index] = entry = create();
+        return entry;
+    }
+    private static void Unload(Dictionary<int, TextureEntry> entries, int index)
+    {
+        if (entries.Remove(index, out var entry)) RenderingServer.FreeRid(entry.Rid);
+    }
+    private static bool SetFormat(TextureEntry entry, int width, int height, int depth, int mipmapCount, TextureFormat format, ColorProfile profile)
+    {
+        entry.Width = width;
+        entry.Height = height;
+        entry.Depth = depth;
+        entry.MipmapCount = mipmapCount;
+        entry.Format = format;
+        entry.Flags = (entry.Flags & ~TextureFlags.Profile) | EnumHelpers.Convert(format, profile);
+        entry.InvokeFlagsChanged();
+
+        var instanceChanged = entry.Instantiated;
+        entry.Instantiated = true;
+        return instanceChanged;
+    }
+
+    public void Handle(SetCubemapFormat command)
+    {
+        var instanceChanged = SetFormat(GetOrCreate(Cubemaps, command.assetId, CreateCubemapEntry), command.size, command.size, 6, command.mipmapCount, command.format, command.profile);
+        SendCubemapResult(command.assetId, TextureUpdateResultType.FormatSet, instanceChanged);
+    }
+    public void Handle(SetCubemapProperties command)
+    {
+        var entry = GetOrCreate(Cubemaps, command.assetId, CreateCubemapEntry);
+        entry.Flags = (entry.Flags & TextureFlags.Profile) | EnumHelpers.Convert(command.filterMode, TextureWrapMode.Clamp, TextureWrapMode.Clamp);
+        entry.InvokeFlagsChanged();
+        SendCubemapResult(command.assetId, TextureUpdateResultType.PropertiesSet);
+    }
+    public void Handle(SetCubemapData command)
+    {
+        var entry = GetOrCreate(Cubemaps, command.assetId, CreateCubemapEntry);
+        //only the full size level is used, the smaller ones can be sent separately
+        if (command.startMipLevel == 0 && entry.Format.Supported())
+        {
+            var data = SharedMemoryAccessor.Instance.AccessSlice(command.data).RawData;
+            var size = ImageHelpers.GetDstImageSize(entry.Width, entry.Height, entry.Format.ToGodotAll(), out _, 0);
+            var faces = new List<Image>();
+            for (var face = 0; face < 6; face++)
+            {
+                //the starts are in pixels
+                var start = MathHelper.PixelsToBytes(command.mipStarts[face][0], entry.Format);
+                if (start + size > data.Length) break;
+                faces.Add(ImageHelpers.Create(entry.Width, entry.Height, false, entry.Format, data.Slice(start, size)));
+            }
+            if (faces.Count == 6) Replace(entry, CreateCubemap(faces));
+            else GD.PushWarning($"Cubemap {command.assetId} has too little data ({entry.Width} {entry.Format}, {data.Length} bytes)");
+        }
+        SendCubemapResult(command.assetId, TextureUpdateResultType.DataUpload);
+    }
+    public void Handle(UnloadCubemap command) => Unload(Cubemaps, command.assetId);
+    private static void SendCubemapResult(int assetId, TextureUpdateResultType type, bool instanceChanged = false) =>
+        RendererManager.Instance.BackgroundMessagingManager.SendCommand(new SetCubemapResult { assetId = assetId, type = type, instanceChanged = instanceChanged });
+
+    public void Handle(SetTexture3DFormat command)
+    {
+        var instanceChanged = SetFormat(GetOrCreate(Texture3Ds, command.assetId, CreateTexture3DEntry), command.width, command.height, command.depth, command.mipmapCount, command.format, command.profile);
+        SendTexture3DResult(command.assetId, TextureUpdateResultType.FormatSet, instanceChanged);
+    }
+    public void Handle(SetTexture3DProperties command)
+    {
+        var entry = GetOrCreate(Texture3Ds, command.assetId, CreateTexture3DEntry);
+        entry.Flags = (entry.Flags & TextureFlags.Profile) | EnumHelpers.Convert(command.filterMode, command.wrapU, command.wrapV);
+        entry.InvokeFlagsChanged();
+        SendTexture3DResult(command.assetId, TextureUpdateResultType.PropertiesSet);
+    }
+    public void Handle(SetTexture3DData command)
+    {
+        var entry = GetOrCreate(Texture3Ds, command.assetId, CreateTexture3DEntry);
+        if (entry.Format.Supported() && entry.Depth > 0)
+        {
+            var data = SharedMemoryAccessor.Instance.AccessSlice(command.data).RawData;
+            var size = ImageHelpers.GetDstImageSize(entry.Width, entry.Height, entry.Format.ToGodotAll(), out _, 0);
+            if (data.Length >= size * entry.Depth)
+            {
+                var slices = new List<Image>();
+                for (var slice = 0; slice < entry.Depth; slice++) slices.Add(ImageHelpers.Create(entry.Width, entry.Height, false, entry.Format, data.Slice(slice * size, size)));
+                Replace(entry, CreateTexture3D(slices));
+            }
+            else GD.PushWarning($"3D texture {command.assetId} has too little data ({entry.Width}x{entry.Height}x{entry.Depth} {entry.Format}, {data.Length} bytes)");
+        }
+        SendTexture3DResult(command.assetId, TextureUpdateResultType.DataUpload);
+    }
+    public void Handle(UnloadTexture3D command) => Unload(Texture3Ds, command.assetId);
+    private static void SendTexture3DResult(int assetId, TextureUpdateResultType type, bool instanceChanged = false) =>
+        RendererManager.Instance.BackgroundMessagingManager.SendCommand(new SetTexture3DResult { assetId = assetId, type = type, instanceChanged = instanceChanged });
 }
