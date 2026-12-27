@@ -3,6 +3,7 @@
 #define FILTER_USE_DEPTH
 #define FILTER_DEPTH_DIVISOR 0.0
 #include "res://Resources/ShaderIncs/ResoniteFilter.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform float _RefractionStrength = 0.01;
 uniform float _DepthBias = 0.01;
@@ -18,6 +19,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     FilterClip
     vec2 screenUv = SCREEN_UV;
 #ifdef _NORMALMAP

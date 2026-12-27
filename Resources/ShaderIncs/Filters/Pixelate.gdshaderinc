@@ -1,5 +1,6 @@
 // Port of Filters/Pixelate.shader (and Pixelate_PerObject, see ResoniteFilter.gdshaderinc)
 #include "res://Resources/ShaderIncs/ResoniteFilter.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform vec4 _Resolution = vec4(100.0, 100.0, 0.0, 0.0);
 
@@ -15,6 +16,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     FilterClip
 #ifdef RESOLUTION_TEX
     vec2 size = _Resolution.xy * SampleSTTexture(ResolutionTex, UV).rg;

@@ -8,6 +8,7 @@ render_mode unshaded, cull_disabled;
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteWireframe.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 ColorTexture2DWhite(MainTex)
 STData(MainTex)
@@ -22,8 +23,6 @@ uniform vec4 _InnerLineFarColor : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 uniform vec4 _InnerFillFarColor : source_color = vec4(0.0, 0.0, 0.0, 0.0);
 
 uniform float _Exp = 1.0;
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 uniform float _WireframePass = 0.0;
 
@@ -34,6 +33,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     if (FRONT_FACING != (_WireframePass > 0.5)) discard;
 
     vec3 worldPos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;

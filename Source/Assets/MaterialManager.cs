@@ -234,16 +234,6 @@ public class MaterialManager
                     case MaterialPropertyUpdateType.SetFloat:
                     {
                         ApplyFloat(materialTarget, propertyId, reader.ReadFloat());
-                        /*
-                        if (propertyId == OffsetFactorProperty)
-                        {
-                            GD.Print($"Offset factor changed to {value}");
-                        }
-                        else if (propertyId == OffsetUnitsProperty)
-                        {
-                            GD.Print($"Offset units changed to {value}");
-                        }
-                        */
                         break;
                     }
                     case MaterialPropertyUpdateType.SetFloat4:
@@ -359,13 +349,18 @@ public class MaterialManager
                 }
                 break;
             }
-            /*
-            case OffsetUnitsProperty:
+            case OffsetFactorProperty:
             {
-                materialTarget.RenderPriority = (int)value;
+                materialTarget.UpdateDepthOffset(value, null);
+                materialTarget.SetValue(PropertyIdMap[propertyId], value);
                 break;
             }
-            */
+            case OffsetUnitsProperty:
+            {
+                materialTarget.UpdateDepthOffset(null, value);
+                materialTarget.SetValue(PropertyIdMap[propertyId], value);
+                break;
+            }
             case CullProperty:
             {
                 var asInt = (int)value;

@@ -5,6 +5,7 @@ shader_type spatial;
 #define PBS_LIT
 #define PBS_USE_NORMAL_MAP
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform vec4 _Scale = vec4(1.0, 1.0, 0.0, 0.0);
 
@@ -40,6 +41,7 @@ vec2 random2(vec2 p)
 
 void fragment()
 {
+    ApplyDepthOffset
     vec2 uv = (UV * _Global_ST.xy + _Global_ST.zw) * _Scale.xy;
 
     vec2 i_uv = floor(uv);

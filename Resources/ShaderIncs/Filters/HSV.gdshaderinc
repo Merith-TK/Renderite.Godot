@@ -1,5 +1,6 @@
 // Port of Filters/HSV.shader (and HSV_PerObject, see ResoniteFilter.gdshaderinc)
 #include "res://Resources/ShaderIncs/ResoniteFilter.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform vec4 _HSVOffset = vec4(0.2, 0.2, 0.2, 0.0);
 uniform vec4 _HSVMul = vec4(1.0, 1.0, 1.0, 1.0);
@@ -11,6 +12,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     FilterClip
     vec4 c = GrabScreen(SCREEN_UV);
     vec3 rgb = c.rgb;

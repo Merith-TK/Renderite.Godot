@@ -12,6 +12,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteStencil.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 // unity keyword sets without a "none" option, so one of each is always enabled
 #if !defined(_VIEW) && !defined(_WORLD_VIEW) && !defined(_NORMAL) && !defined(_PERSPECTIVE)
@@ -51,8 +52,6 @@ uniform vec4 _OffsetMagnitude = vec4(0.1, 0.1, 0.0, 0.0);
 uniform float _MaxIntensity = 4.0;
 uniform vec4 _PerspectiveFOV = vec4(0.785398, 0.785398, 0.0, 0.0);
 uniform vec4 _Rect = vec4(0.0, 0.0, 1.0, 1.0);
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 DefineRectClip
 
@@ -104,6 +103,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     DoRectClip(_Rect);
 
     #ifdef _PERSPECTIVE

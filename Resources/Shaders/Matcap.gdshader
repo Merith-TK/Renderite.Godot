@@ -9,16 +9,16 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 ColorTexture2DWhite(MainTex)
 MapTexture2D(NormalMap)
 STData(NormalMap)
 
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 void fragment()
 {
+    ApplyDepthOffset
     vec3 n = NORMAL;
     #ifdef _NORMALMAP
     // unity applies the tiling in both the vertex and fragment shader

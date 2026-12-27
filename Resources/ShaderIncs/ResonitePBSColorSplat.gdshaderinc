@@ -6,6 +6,7 @@
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 MapTexture2DOne(ColorMap)
 STData(ColorMap)
@@ -66,8 +67,6 @@ uniform float _Glossiness2 = 0.5;
 uniform float _Glossiness3 = 0.5;
 #endif
 
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 vec3 UnpackSplatNormal(vec2 packed, float scale)
 {
@@ -79,6 +78,7 @@ vec3 UnpackSplatNormal(vec2 packed, float scale)
 
 void fragment()
 {
+    ApplyDepthOffset
     // every texture is sampled with _Albedo's UVs (unity's uv_Albedo), except the color map
     vec2 uv = TransformTex(UV, _Albedo_ST);
 

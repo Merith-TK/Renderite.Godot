@@ -5,6 +5,7 @@
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 ColorTexture2DWhite(MainTex)
 STData(MainTex)
@@ -45,8 +46,6 @@ uniform float _Glossiness = 0.5;
 uniform float _MetallicUV = 0.0;
 #endif
 
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 varying vec4 albedoCoord;
 varying vec4 emissionCoord;
@@ -83,6 +82,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     vec4 c = SampleTexture(MainTex, albedoCoord.xy) * _Color;
     #ifdef _DUAL_ALBEDO
     c *= SampleTexture(SecondaryAlbedo, albedoCoord.zw);

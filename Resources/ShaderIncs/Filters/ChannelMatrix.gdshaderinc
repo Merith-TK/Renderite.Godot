@@ -1,5 +1,6 @@
 // Port of Filters/ChannelMatrix.shader (and ChannelMatrix_PerObject, see ResoniteFilter.gdshaderinc)
 #include "res://Resources/ShaderIncs/ResoniteFilter.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform vec4 _LevelsR = vec4(0.0, 1.0, 0.0, 0.0);
 uniform vec4 _LevelsG = vec4(0.0, 0.0, 1.0, 0.0);
@@ -14,6 +15,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     FilterClip
     vec4 c = GrabScreen(SCREEN_UV);
     // unity's float3x3(a, b, c) takes rows, so each output channel is dot(levels, color)

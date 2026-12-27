@@ -14,6 +14,7 @@
 #define DEFAULT_CULL_MODE 0
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 MapTexture2DZero(VertexOffsetMap)
 STData(VertexOffsetMap)
@@ -50,6 +51,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     PBSKeepBackFaceNormal
 
     vec2 uv = PBSMainUV(UV);

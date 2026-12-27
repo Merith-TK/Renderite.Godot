@@ -8,6 +8,7 @@ render_mode unshaded, cull_disabled;
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 #if !defined(DEPTH_GRAYSCALE) && !defined(DEPTH_HUE)
 #define DEPTH_GRAYSCALE
@@ -25,8 +26,6 @@ uniform float _NearClip = 0.0;
 uniform float _FarClip = 1.0;
 uniform float _DiscardThreshold = 0.01;
 uniform float _DiscardOffset = 0.01;
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 varying float normDepth;
 varying float depthDiff;
@@ -78,6 +77,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     if (depthDiff > _DiscardThreshold || normDepth < _NearClip || normDepth > _FarClip) { discard; }
 
     vec4 col = SampleSTTexture(MainTex, UV);

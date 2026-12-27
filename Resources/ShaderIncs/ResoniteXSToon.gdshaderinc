@@ -110,6 +110,7 @@ ColorTexture2DWhite(MainTex)
 STData(MainTex)
 uniform float _Saturation = 1.0;
 #include "res://Resources/ShaderIncs/GodotReflection.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform vec4 _Color : source_color = vec4(1.0);
 uniform float _Cutoff = 0.5;
@@ -318,6 +319,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     vec2 xsUv = UV;
     vec2 xsUv2 = UV2;
     // culling (and the outline pass keeping only the hull's back faces, like unity's reversed outline triangles)

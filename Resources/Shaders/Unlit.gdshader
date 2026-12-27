@@ -5,6 +5,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteZTestMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 ColorTexture2DWhite(Tex)
 STData(Tex)
@@ -21,8 +22,6 @@ uniform float _Cutoff = 0.5;
 uniform vec4 _Color : source_color = vec4(1.0);
 uniform vec4 _OffsetMagnitude = vec4(0.1,0.1,0.0,0.0);
 uniform float _PolarPow = 1.0;
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 void vertex() {
 	// Called for every vertex the material is visible on.
@@ -30,6 +29,7 @@ void vertex() {
 
 void fragment() 
 {
+    ApplyDepthOffset
     #if defined(_TEXTURE) || defined(_TEXTURE_NORMALMAP)
 
     vec4 _ST;

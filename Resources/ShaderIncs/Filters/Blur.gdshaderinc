@@ -2,6 +2,7 @@
 #define FILTER_USE_DEPTH
 #define FILTER_BLUR
 #include "res://Resources/ShaderIncs/ResoniteFilter.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 #if defined(REFRACT) || defined(REFRACT_NORMALMAP)
 uniform float _RefractionStrength = 0.01;
@@ -18,6 +19,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     FilterClip
     vec2 grabUv = SCREEN_UV;
 #if defined(REFRACT) || defined(REFRACT_NORMALMAP)

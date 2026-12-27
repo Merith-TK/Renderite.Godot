@@ -1,5 +1,6 @@
 // Port of Filters/Grayscale.shader (and Grayscale_PerObject, see ResoniteFilter.gdshaderinc)
 #include "res://Resources/ShaderIncs/ResoniteFilter.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform float _RatioR = 0.3;
 uniform float _RatioG = 0.59;
@@ -17,6 +18,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     FilterClip
     vec4 c = GrabScreen(SCREEN_UV);
     float grayscale = c.r * _RatioR + c.g * _RatioG + c.b * _RatioB;

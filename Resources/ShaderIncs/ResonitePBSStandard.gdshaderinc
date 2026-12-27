@@ -6,6 +6,7 @@
 #define PBS_LIT
 #define PBS_USE_OCCLUSION
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 #ifdef _SPECULARHIGHLIGHTS_OFF
 render_mode specular_disabled;
@@ -33,8 +34,6 @@ uniform float _OcclusionStrength = 1.0;
 uniform vec4 _EmissionColor : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float _DetailNormalMapScale = 1.0;
 uniform float _UVSec = 0.0;
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 #ifdef PBS_SPECULAR
 ColorTexture2DWhite(SpecGlossMap)
@@ -58,6 +57,7 @@ float StandardSmoothness(float mapAlpha, float albedoAlpha)
 
 void fragment()
 {
+    ApplyDepthOffset
     PBSKeepBackFaceNormal
 
     vec2 uv = TransformTex(UV, _MainTex_ST);

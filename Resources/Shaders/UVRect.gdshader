@@ -8,6 +8,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteZTestMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform vec4 _Rect = vec4(0.25, 0.25, 0.75, 0.75);
 uniform vec4 _ClipRect = vec4(0.0, 0.0, 1.0, 1.0);
@@ -16,6 +17,7 @@ uniform vec4 _InnerColor : source_color = vec4(1.0);
 
 void fragment()
 {
+    ApplyDepthOffset
 #ifdef RECTCLIP
     clip(Get2DClipping(UV, _ClipRect) - 0.1);
 #endif
