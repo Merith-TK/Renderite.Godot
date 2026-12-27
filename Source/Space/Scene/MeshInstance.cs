@@ -26,6 +26,20 @@ public class MeshInstance : AssetSceneInstance
         }
     }
     public MaterialInstance[] Materials = [];
+    /// <summary>
+    /// By material index, can be shorter than Materials or contain null
+    /// </summary>
+    public PropertyBlock[] PropertyBlocks = [];
+
+    private List<(MaterialInstance material, PropertyBlock block)> _acquired = [];
+    private void SetMaterials(Action<List<Rid>> apply)
+    {
+        var previous = _acquired;
+        _acquired = Materials.Select((material, i) => (material, PropertyBlocks.ElementAtOrDefault(i))).Where(i => i.material is not null).ToList();
+        apply(Materials.Select((material, i) => material?.Acquire(PropertyBlocks.ElementAtOrDefault(i)) ?? new Rid()).ToList());
+        //only now, so materials that are still used aren't made again
+        foreach (var (material, block) in previous) material.Release(block);
+    }
     public int SortingOrder { get; private set; }
     private bool _overlay;
     private bool IsOrdered => SortingOrder != 0 || _overlay;
@@ -73,8 +87,12 @@ public class MeshInstance : AssetSceneInstance
 
     public void UpdateMaterials()
     {
-        if (!IsMainThread) Changed.Enqueue(this);
-        else if (InstanceRid != NullRid)
+        if (!IsMainThread)
+        {
+            Changed.Enqueue(this);
+            return;
+        }
+        if (InstanceRid != NullRid)
         {
             if (SortingOrder != 0)
                 foreach (var mat in Materials)
@@ -91,11 +109,10 @@ public class MeshInstance : AssetSceneInstance
         UpdateBase();
         if (!InstanceValid) return;
         var matCount = Mathf.Min(Mesh.SurfaceCount, MeshAsset.MaxSurfaces);
-        for (var i = 0; i < matCount; i++)
+        SetMaterials(materials =>
         {
-            var mat = Materials.ElementAtOrDefault(i);
-            RenderingServer.InstanceSetSurfaceOverrideMaterial(InstanceRid, i, mat?.MaterialRid ?? new Rid());
-        }
+            for (var i = 0; i < matCount; i++) RenderingServer.InstanceSetSurfaceOverrideMaterial(InstanceRid, i, materials.ElementAtOrDefault(i));
+        });
     }
 
     private void UpdateLayers()
@@ -121,14 +138,17 @@ public class MeshInstance : AssetSceneInstance
         //unity sorts the materials of a renderer by queue, then in the order they're assigned
         var order = Enumerable.Range(0, count).OrderBy(i => Materials.ElementAtOrDefault(i)?.RenderQueue ?? 0).ToArray();
         var surfaces = Mesh.SurfaceCount;
-        for (var position = 0; position < count; position++)
+        SetMaterials(materials =>
         {
-            var layer = order[position];
-            //materials beyond the last surface draw that one again, also like unity
-            RenderingServer.InstanceSetBase(_layers[layer], Mesh.GetLayerMesh(MeshVariant, Mathf.Min(layer, surfaces - 1)));
-            RenderingServer.InstanceSetSurfaceOverrideMaterial(_layers[layer], 0, Materials.ElementAtOrDefault(layer)?.MaterialRid ?? new Rid());
-            RenderingServer.InstanceSetPivotData(_layers[layer], SortingOffset(position), !IsOrdered);
-        }
+            for (var position = 0; position < count; position++)
+            {
+                var layer = order[position];
+                //materials beyond the last surface draw that one again, also like unity
+                RenderingServer.InstanceSetBase(_layers[layer], Mesh.GetLayerMesh(MeshVariant, Mathf.Min(layer, surfaces - 1)));
+                RenderingServer.InstanceSetSurfaceOverrideMaterial(_layers[layer], 0, materials.ElementAtOrDefault(layer));
+                RenderingServer.InstanceSetPivotData(_layers[layer], SortingOffset(position), !IsOrdered);
+            }
+        });
     }
     private void ClearLayers()
     {
@@ -207,6 +227,8 @@ public class MeshInstance : AssetSceneInstance
         ClearLayers();
         Mesh = null;
         Materials = [];
+        PropertyBlocks = [];
+        SetMaterials(_ => { });
         WatchMaterials();
         _currentBase = null;
     }

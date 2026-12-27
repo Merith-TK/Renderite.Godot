@@ -284,18 +284,16 @@ public partial class RenderSpace : Node3D
                     var matId = materials[materialsIndex++];
                     var mat = RendererManager.Instance.AssetManager.MaterialManager.Materials.GetValueOrDefault(matId);
                     matArray[i] = mat;
-                    //RenderingServer.InstanceSetSurfaceOverrideMaterial(mesh.InstanceRid, i, mat?.MaterialRid ?? new Rid());
                 }
                 mesh.Materials = matArray;
-                mesh.UpdateMaterials();
                 if (meshState.materialPropertyBlockCount >= 0)
                 {
-                    for (var i = 0; i < meshState.materialPropertyBlockCount; i++)
-                    {
-                        var matId = materials[materialsIndex++];
-                        //TODO: same thing for property blocks
-                    }
+                    var blocks = new PropertyBlock[meshState.materialPropertyBlockCount];
+                    for (var i = 0; i < blocks.Length; i++)
+                        blocks[i] = RendererManager.Instance.AssetManager.MaterialManager.PropertyBlocks.GetValueOrDefault(materials[materialsIndex++]);
+                    mesh.PropertyBlocks = blocks;
                 }
+                mesh.UpdateMaterials();
             }
         }
     }

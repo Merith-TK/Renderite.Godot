@@ -232,9 +232,16 @@ public class MaterialInstance
     /// </summary>
     private void SetParam(StringName name, Variant value)
     {
-        _params[name] = value;
         var converted = ConvertColor(name, value);
-        foreach (var material in AllMaterials) RenderingServer.MaterialSetParam(material, name, converted);
+        lock (_lock)
+        {
+            _params[name] = value;
+            foreach (var copy in _copies)
+            {
+                if (copy.Block?.Values.ContainsKey(name) ?? false) continue;
+                foreach (var material in copy.Passes) RenderingServer.MaterialSetParam(material, name, converted);
+            }
+        }
     }
 
     /// <summary>
@@ -247,15 +254,23 @@ public class MaterialInstance
         var v = value.AsVector4();
         return new Color(v.X, v.Y, v.Z, v.W);
     }
+    /// <summary>
+    /// The shader parameters that make up a texture property
+    /// </summary>
+    public static IEnumerable<(StringName name, Variant value)> TextureParameters(int id, TextureEntry entry)
+    {
+        var name = MaterialManager.PropertyIdMap[id].ToString();
+        var rid = entry?.Rid ?? new Rid();
+        yield return ($"{name}_Nearest", rid);
+        yield return ($"{name}_Linear", rid);
+        yield return ($"{name}_Anisotropic", rid);
+        yield return (FlagsParameter(id), entry is not null ? (int)entry.Flags : 0);
+    }
+    public static StringName FlagsParameter(int id) => $"{MaterialManager.PropertyIdMap[id]}_Flags";
+
     public void SetTexture(int id, TextureEntry entry)
     {
-        var name = MaterialManager.PropertyIdMap[id];
-        var str = name.ToString();
-        var rid = entry?.Rid ?? new Rid();
-        SetParam($"{str}_Nearest", rid);
-        SetParam($"{str}_Linear", rid);
-        SetParam($"{str}_Anisotropic", rid);
-        SetParam($"{str}_Flags", entry is not null ? ((int)entry.Flags) : 0);
+        foreach (var (name, value) in TextureParameters(id, entry)) SetParam(name, value);
 
         if (_textureCache.TryGetValue(id, out var existing) && existing is not null) existing.FlagsChanged -= EntryOnFlagsChanged;
         _textureCache[id] = entry;
@@ -263,13 +278,7 @@ public class MaterialInstance
     }
     private void EntryOnFlagsChanged(TextureEntry obj)
     {
-        var ids = _textureCache.Where(i => i.Value == obj).Select(i => i.Key);
-        foreach (var id in ids)
-        {
-            var name = MaterialManager.PropertyIdMap[id];
-            var str = name.ToString();
-            SetParam($"{str}_Flags", (int)obj.Flags);
-        }
+        foreach (var id in _textureCache.Where(i => i.Value == obj).Select(i => i.Key)) SetParam(FlagsParameter(id), (int)obj.Flags);
     }
 
     public ShaderInstance Shader
@@ -284,12 +293,11 @@ public class MaterialInstance
             SetShaderRid(field?.GetShader(Variant) ?? new Rid());
             old?.Return(Variant); //after the materials stopped using it
             //the new shader can declare different properties as colors
-            foreach (var (name, param) in _params)
-            {
-                if (param.VariantType is not global::Godot.Variant.Type.Vector4) continue;
-                var converted = ConvertColor(name, param);
-                foreach (var material in AllMaterials) RenderingServer.MaterialSetParam(material, name, converted);
-            }
+            _ = field?.ColorUniforms;
+            lock (_lock)
+                foreach (var copy in _copies)
+                foreach (var material in copy.Passes)
+                    ApplyParams(copy, material);
             UpdatePasses();
             //_paramCache.Clear();
             foreach (var entry in _textureCache.Where(i => i.Value is not null)) entry.Value.FlagsChanged -= EntryOnFlagsChanged;
@@ -340,8 +348,20 @@ public class MaterialInstance
         Shader.Return(oldVariant);
     }
 
-    //extra passes of multi pass shaders (ShaderInstance.PassValues), chained after MaterialRid with next_pass
-    private Rid[] _passMaterials = [];
+    /// <summary>
+    /// The godot materials for one property block (or none): one per pass of multi pass shaders (ShaderInstance.PassValues),
+    /// chained with next_pass
+    /// </summary>
+    private class Copy
+    {
+        public PropertyBlock Block;
+        public Rid[] Passes;
+        public int Users;
+    }
+    //copies are added and removed on the main thread, while materials change on another one. don't call anything that waits for
+    //the main thread while holding the lock, which is why ColorUniforms is always read before
+    private readonly object _lock = new();
+    private readonly List<Copy> _copies;
     private Rid _shaderRid;
     private readonly Dictionary<StringName, Variant> _params = new();
     public IReadOnlyDictionary<StringName, Variant> Parameters => _params;
@@ -350,58 +370,120 @@ public class MaterialInstance
     /// </summary>
     public readonly Dictionary<int, int> TextureIds = new();
 
-    private IEnumerable<Rid> AllMaterials => _passMaterials.Prepend(MaterialRid);
+    public MaterialInstance() => _copies = [new Copy { Passes = [MaterialRid] }];
+
+    /// <summary>
+    /// The material with a property block applied. Every call needs a call to Release later. Main thread only
+    /// </summary>
+    public Rid Acquire(PropertyBlock block)
+    {
+        if (block is null) return MaterialRid;
+        _ = Shader?.ColorUniforms;
+        lock (_lock)
+        {
+            var copy = _copies.Find(i => i.Block == block);
+            if (copy is null)
+            {
+                copy = new Copy { Block = block, Passes = [RenderingServer.MaterialCreate()] };
+                block.Changed += OnBlockChanged;
+                _copies.Add(copy);
+                RenderingServer.MaterialSetShader(copy.Passes[0], _shaderRid);
+                ApplyParams(copy, copy.Passes[0]);
+                UpdatePasses(copy);
+                UpdatePassPriorities(copy);
+            }
+            copy.Users++;
+            return copy.Passes[0];
+        }
+    }
+    public void Release(PropertyBlock block)
+    {
+        if (block is null) return;
+        lock (_lock)
+        {
+            var copy = _copies.Find(i => i.Block == block);
+            if (copy is null || --copy.Users > 0) return;
+            _copies.Remove(copy);
+            block.Changed -= OnBlockChanged;
+            foreach (var material in copy.Passes) RenderingServer.FreeRid(material);
+        }
+    }
+    private void OnBlockChanged(PropertyBlock block, StringName name, Variant value)
+    {
+        var converted = ConvertColor(name, value);
+        lock (_lock)
+        {
+            if (_copies.Find(i => i.Block == block) is not { } copy) return;
+            foreach (var material in copy.Passes) RenderingServer.MaterialSetParam(material, name, converted);
+        }
+    }
+
+    private void ApplyParams(Copy copy, Rid material)
+    {
+        foreach (var (name, value) in _params) RenderingServer.MaterialSetParam(material, name, ConvertColor(name, value));
+        if (copy.Block is null) return;
+        foreach (var (name, value) in copy.Block.Values) RenderingServer.MaterialSetParam(material, name, ConvertColor(name, value));
+    }
 
     private void SetShaderRid(Rid shader)
     {
-        _shaderRid = shader;
-        foreach (var material in AllMaterials) RenderingServer.MaterialSetShader(material, shader);
+        lock (_lock)
+        {
+            _shaderRid = shader;
+            foreach (var material in _copies.SelectMany(i => i.Passes)) RenderingServer.MaterialSetShader(material, shader);
+        }
     }
 
+    private void UpdatePassPriorities()
+    {
+        lock (_lock)
+            foreach (var copy in _copies) UpdatePassPriorities(copy);
+    }
     /// <summary>
     /// Unity draws passes in order. godot sorts surfaces with the same depth and priority arbitrarily, so each pass needs its own
     /// </summary>
-    private void UpdatePassPriorities()
+    private void UpdatePassPriorities(Copy copy)
     {
-        var passes = AllMaterials.ToArray();
-        var first = Mathf.Min(IgnorePriority ? 0 : RenderPriority, 128 - passes.Length);
-        for (var i = 0; i < passes.Length; i++) RenderingServer.MaterialSetRenderPriority(passes[i], first + i);
+        var first = Mathf.Min(IgnorePriority ? 0 : RenderPriority, 128 - copy.Passes.Length);
+        for (var i = 0; i < copy.Passes.Length; i++) RenderingServer.MaterialSetRenderPriority(copy.Passes[i], first + i);
     }
 
+    private void UpdatePasses()
+    {
+        _ = Shader?.ColorUniforms;
+        lock (_lock)
+            foreach (var copy in _copies) UpdatePasses(copy);
+    }
     /// <summary>
     /// Creates or frees the extra pass materials for the current shader, and sets each pass' uniform
     /// </summary>
-    private void UpdatePasses()
+    private void UpdatePasses(Copy copy)
     {
         var values = Shader?.PassValues ?? [];
-        var extraCount = Mathf.Max(values.Length - 1, 0);
-        if (_passMaterials.Length != extraCount)
+        var count = Mathf.Max(values.Length, 1);
+        if (copy.Passes.Length != count)
         {
-            foreach (var material in _passMaterials) RenderingServer.FreeRid(material);
-            _passMaterials = new Rid[extraCount];
-            for (var i = 0; i < extraCount; i++)
+            var old = copy.Passes;
+            foreach (var material in old.Skip(count)) RenderingServer.FreeRid(material);
+            copy.Passes = old.Take(count).Concat(Enumerable.Range(0, Mathf.Max(count - old.Length, 0)).Select(_ =>
             {
                 var material = RenderingServer.MaterialCreate();
                 RenderingServer.MaterialSetShader(material, _shaderRid);
-                foreach (var (name, value) in _params) RenderingServer.MaterialSetParam(material, name, ConvertColor(name, value));
-                _passMaterials[i] = material;
-            }
-            var chain = AllMaterials.ToArray();
-            for (var i = 0; i < chain.Length; i++)
-                RenderingServer.MaterialSetNextPass(chain[i], i + 1 < chain.Length ? chain[i + 1] : new Rid());
-            UpdatePassPriorities();
+                ApplyParams(copy, material);
+                return material;
+            })).ToArray();
+            for (var i = 0; i < count; i++)
+                RenderingServer.MaterialSetNextPass(copy.Passes[i], i + 1 < count ? copy.Passes[i + 1] : new Rid());
+            UpdatePassPriorities(copy);
         }
-        if (values.Length == 0) return;
-        var passes = AllMaterials.ToArray();
-        for (var i = 0; i < passes.Length; i++) RenderingServer.MaterialSetParam(passes[i], Shader.PassUniform, values[i]);
+        for (var i = 0; i < values.Length; i++) RenderingServer.MaterialSetParam(copy.Passes[i], Shader.PassUniform, values[i]);
     }
 
     //TODO: apparently frooxengine just doesn't remove materials? uhhhhhhh?
     private void Cleanup()
     {
-        foreach (var material in _passMaterials) RenderingServer.FreeRid(material);
-        _passMaterials = [];
-        RenderingServer.FreeRid(MaterialRid);
+        foreach (var material in _copies.SelectMany(i => i.Passes)) RenderingServer.FreeRid(material);
+        _copies.Clear();
         //_paramCache.Clear();
         foreach (var entry in _textureCache) entry.Value.FlagsChanged -= EntryOnFlagsChanged;
         _textureCache.Clear();

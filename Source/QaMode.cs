@@ -206,6 +206,7 @@ public partial class QaMode : Node
                         surface = i,
                         surfaces = mesh.Mesh.SurfaceCount,
                         material = Describe(mesh.Materials.ElementAtOrDefault(i)),
+                        block = Describe(mesh.PropertyBlocks.ElementAtOrDefault(i)),
                     });
                 }
             }
@@ -238,6 +239,12 @@ public partial class QaMode : Node
             textures = material.TextureIds.ToDictionary(i => MaterialManager.PropertyIdMap[i.Key].ToString(), i => Describe(i.Value)),
         };
     }
+
+    private static object Describe(PropertyBlock block) => block is null ? null : new
+    {
+        parameters = block.Values.Where(i => i.Value.VariantType is not Variant.Type.Rid).ToDictionary(i => i.Key.ToString(), i => i.Value.ToString()),
+        textures = block.TextureIds.ToDictionary(i => MaterialManager.PropertyIdMap[i.Key].ToString(), i => Describe(i.Value)),
+    };
 
     private static object Describe(int packedId)
     {
