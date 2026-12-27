@@ -24,7 +24,9 @@ public class MaterialManager
         StencilProperty = 7,
         StencilCompProperty = 8,
         StencilOpProperty = 9,
-        ColorMaskProperty = 10
+        ColorMaskProperty = 10,
+        SrcBlendBaseProperty = 11,
+        DstBlendBaseProperty = 12
         ;
     public static readonly List<StringName> PropertyIdMap = 
     [
@@ -39,6 +41,8 @@ public class MaterialManager
         "_StencilComp",
         "_StencilOp",
         "_ColorMask",
+        "_SrcBlendBase", //XSToon2.0's names for _SrcBlend and _DstBlend
+        "_DstBlendBase",
     ];
 
     public Dictionary<string, ShaderInstance> Shaders = new();
@@ -291,6 +295,7 @@ public class MaterialManager
         {
             //_SrcBlend
             case SrcBlendProperty:
+            case SrcBlendBaseProperty:
             {
                 materialTarget.UseBlendMode = true;
                 materialTarget.SourceBlendProp = value;
@@ -298,6 +303,7 @@ public class MaterialManager
             }
             //_DstBlend
             case DstBlendProperty:
+            case DstBlendBaseProperty:
             {
                 materialTarget.UseBlendMode = true;
                 materialTarget.DestinationBlendProp = value;

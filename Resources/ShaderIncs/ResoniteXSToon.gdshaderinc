@@ -16,6 +16,7 @@
 //   first, so it stays behind transparent surfaces)
 //   of the hull extruded along the normals, keeping its back faces
 // - XS_WIREFRAME: the WireframeOverride plugin (draws the triangles as lines), uses the barycentric mesh variant
+// - XS_BLEND_PROPERTY: blending comes from the _SrcBlendBase and _DstBlendBase properties instead of the alpha mode
 // - XS_CULL_PROPERTY: culling comes from the _Culling property (the Toon2.0 variants) instead of _Cull
 // Culling is done in fragment() (render_mode cull_disabled) so the outline pass can keep the hull's back faces.
 #ifndef RESONITE_XSTOON
@@ -25,16 +26,34 @@ render_mode cull_disabled;
 // godot would dim reflections where there's little ambient light
 render_mode specular_occlusion_disabled;
 
-#if defined(AlphaBlend)
+// XSToon2.0 and XSToon2.0_Outlined blend by property (BLEND_MODE), no matter their keywords. the others have it fixed
+#if defined(XS_BLEND_PROPERTY) && defined(BLEND_MODE)
+#if BLEND_MODE == 2
+#define XS_BLEND
+render_mode blend_mix;
+#elif BLEND_MODE == 3
+#define XS_BLEND
+render_mode blend_premul_alpha;
+#elif BLEND_MODE == 4
+#define XS_BLEND
+#define XS_BLEND_IGNORES_ALPHA
+render_mode blend_add;
+#elif BLEND_MODE == 5
+#define XS_BLEND
+render_mode blend_mul;
+#endif
+#elif defined(AlphaBlend)
+#define XS_BLEND
 render_mode blend_mix;
 #elif defined(Transparent)
+#define XS_BLEND
 render_mode blend_premul_alpha;
 #elif defined(AlphaToMask)
 // to one, because the coverage already is the transparency. godot draws this in the transparent pass, so depth needs to be on
 render_mode alpha_to_coverage_and_one, depth_draw_always;
 #endif
 
-#if defined(AlphaBlend) || defined(Transparent)
+#ifdef XS_BLEND
 // (nested, since godot also evaluates "ZWRITE_MODE == 0" in && and #elif when ZWRITE_MODE isn't defined, and fails)
 #ifdef ZWRITE_MODE
 #if ZWRITE_MODE == 0
@@ -466,7 +485,9 @@ void fragment()
     clip(albedo.a - _Cutoff);
 #endif
 
-#if defined(AlphaBlend) || defined(Transparent)
+#ifdef XS_BLEND_IGNORES_ALPHA
+    ALPHA = 1.0;
+#elif defined(XS_BLEND)
     ALPHA = alpha;
 #elif defined(AlphaToMask)
     // without MSAA, this becomes a cutoff around 0.5
