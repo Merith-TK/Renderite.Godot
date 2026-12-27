@@ -23,6 +23,8 @@
 #define RESONITE_XSTOON
 
 render_mode cull_disabled;
+// godot would dim reflections where there's little ambient light
+render_mode specular_occlusion_disabled;
 
 #if defined(AlphaBlend)
 render_mode blend_mix;
@@ -88,6 +90,8 @@ uniform float _XSOutline = 0.0;
 ColorTexture2DWhite(MainTex)
 STData(MainTex)
 uniform float _Saturation = 1.0;
+#include "res://Resources/ShaderIncs/GodotReflection.gdshaderinc"
+
 uniform vec4 _Color : source_color = vec4(1.0);
 uniform float _Cutoff = 0.5;
 NormalTexture2D(BumpMap)
@@ -302,11 +306,11 @@ void fragment()
     ALBEDO = (xsAlbedo + xsMatcap * ambientRamp) * xsOcclusion;
     xsDiffuseShare = xsAlbedo / max(xsAlbedo + xsMatcap * ambientRamp, vec3(1e-4));
 #else
-    // XSToon's reflection: probe * lerp(1, lerp(0.05, diffuse, metallic), pow(ndv, 0.05)). godot scales reflections by its
-    // brdf approximation (see PBSResolveAmbient), so that's divided out, keeping ALBEDO * (1 - METALLIC) the same
+    // XSToon's reflection: probe * lerp(1, lerp(0.05, diffuse, metallic), pow(ndv, 0.05)). godot scales reflections
+    // (see GodotReflection.gdshaderinc), so that's divided out, keeping ALBEDO * (1 - METALLIC) the same
     float xsNdv = max(abs(dot(NORMAL, VIEW)), 1e-3);
-    vec4 brdf = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
-    float brdfScale = -1.04 * (min(brdf.x * brdf.x, exp2(-9.28 * xsNdv)) * brdf.x + brdf.y) + brdf.z;
+    float reflected, brdfScale;
+    GodotReflectionF0(roughness, xsNdv, 0.05, reflected, brdfScale);
     float diffusePart = max(1.0 - metallic, 0.01);
     float averageRamp = dot(ambientRamp, vec3(1.0 / 3.0));
     float metallicPart = metallic * averageRamp / brdfScale;

@@ -7,6 +7,8 @@ shader_type spatial;
 render_mode depth_draw_never;
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+// the surface always sets a normal map
+#define PBS_USE_NORMAL_MAP
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteToon.gdshaderinc"
 
@@ -117,5 +119,5 @@ void fragment()
     ALBEDO = toonDiffuse;
     METALLIC = 0.0;
     SPECULAR = 0.0;
-    EMISSION = SampleTexture(EmissionMap, uv).rgb * _EmissionColor.rgb + ToonFresnel(toonDiffuse, VIEW, TangentToViewNormal(normal));
+    EMISSION = SampleTexture(EmissionMap, uv).rgb * _EmissionColor.rgb + ToonFresnel(toonDiffuse, VIEW, pbsNormal);
 }

@@ -83,19 +83,22 @@ vec3 ToonDirectDiffuse(vec3 lightDir, vec3 normal, vec3 lightColor)
     PBSApplyLighting(_toonLighting); \
 }
 
+// godot would dim reflections where there's little ambient light
+render_mode specular_occlusion_disabled;
+
 void light()
 {
     // unity's light color corresponds to godot's LIGHT_COLOR / PI (godot's lambert divides by PI, unity's doesn't)
     vec3 lightColor = LIGHT_COLOR * ATTENUATION / PI;
 
     // unity passes the direction towards the camera to reflect(), so this is -R. it only goes into an even power
-    vec3 reflDir = reflect(VIEW, NORMAL);
-    float nl = saturate(dot(NORMAL, LIGHT));
+    vec3 reflDir = reflect(VIEW, pbsNormal);
+    float nl = saturate(dot(pbsNormal, LIGHT));
     float rl = dot(reflDir, LIGHT);
     float rlPow4 = rl * rl * rl * rl;
 
     vec3 specular = ToonDirectSpecular(toonSpecular, rlPow4, toonSmoothness, nl);
-    vec3 diffuse = ToonDirectDiffuse(LIGHT, NORMAL, lightColor);
+    vec3 diffuse = ToonDirectDiffuse(LIGHT, pbsNormal, lightColor);
 
     // SPECULAR_LIGHT isn't multiplied by the albedo or metallic, so the whole direct term goes there
     SPECULAR_LIGHT += (toonDiffuse + specular) * diffuse;

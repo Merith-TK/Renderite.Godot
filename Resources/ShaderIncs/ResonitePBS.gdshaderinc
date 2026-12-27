@@ -122,68 +122,54 @@ varying vec3 pbsSpecularColor;
 varying vec3 pbsDiffuseColor;
 varying float pbsReflectivity;
 
+#include "res://Resources/ShaderIncs/GodotReflection.gdshaderinc"
+
 // the part of ALBEDO that comes from the diffuse color, for PBSApplyAlpha
 varying vec3 pbsAmbientDiffuse;
+varying vec3 pbsNormal; // the final normal, NORMAL is only for reflections (see PBSSplitNormal)
 
 // Finds the ALBEDO, METALLIC and SPECULAR that make godot's ambient light the same as unity's (direct light doesn't use
 // them, see light()). Two things are different:
 // - reflections of the environment get much stronger at grazing angles in unity (FresnelLerp towards grazingTerm), and
-//   occlusion applies to them too. godot: (f0 * scale + bias) * horizon, using the approximation from
-//   https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile
+//   occlusion applies to them too. see GodotReflection.gdshaderinc for godot
 // - unity's diffuse and specular colors are independent. metallic and SPECULAR are picked to get the right amount of
 //   reflection, and ALBEDO so that the sum of diffuse light and reflections has the right color
-// ndv: dot(normal, view), negative on back faces that keep their normal and on steep bumps
 void PBSResolveAmbient(inout PBSLighting l, float ndv, float occlusion)
 {
     const vec3 average = vec3(1.0 / 3.0);
     float smoothness = 1.0 - l.roughness;
     float grazing = clamp(smoothness + l.reflectivity, 0.0, 1.0);
     float a = l.roughness * l.roughness;
-    // unity uses abs(ndv), godot clamps it to 0 and fades reflections that go below the surface
-    vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - min(abs(ndv), 1.0), 5.0)) / (a * a + 1.0) * occlusion;
+    vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - clamp(ndv, 0.0, 1.0), 5.0)) / (a * a + 1.0) * occlusion;
 
-    vec4 r = l.roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
-    float a004 = min(r.x * r.x, exp2(-9.28 * max(ndv, 0.0))) * r.x + r.y;
-    vec2 scaleBias = vec2(-1.04, 1.04) * a004 + r.zw;
-    float horizon = min(1.0 + mix(ndv, 1.0, a), 1.0);
-    scaleBias *= horizon * horizon;
+    float reflected, slope;
+    float wanted = GodotReflectionF0(l.roughness, ndv, dot(reflection, average), reflected, slope);
 
-    float wanted = (dot(reflection, average) - scaleBias.y) / max(scaleBias.x, 1e-3);
-    float dielectric = 0.0;
-    if (wanted <= 0.0)
-    {
-        // godot's reflection would be too strong even without any f0, so it's turned off and becomes part of the diffuse light
-        l.metallic = 0.0;
-        scaleBias = vec2(0.0);
-    }
-    else
-    {
-        // the part metallic provides, reduced if that's already too much (keeping the diffuse part the same)
-        float metallicPart = dot(l.albedo, average) * l.metallic;
-        if (metallicPart > wanted)
-        {
-            float ratio = l.metallic / (1.0 - l.metallic) * wanted / metallicPart;
-            l.metallic = ratio / (1.0 + ratio);
-        }
-        else dielectric = wanted - metallicPart;
-    }
+    // the f0 metallic provides (albedo * metallic, with albedo * (1 - metallic) staying the same). less metallic if that's
+    // too much already. godot also doesn't reflect less than metallic at grazing angles, even if f0 is black
+    float diffuse = max(dot(l.albedo, average) * (1.0 - l.metallic), 1e-5);
+    l.metallic = min(l.metallic, min(wanted / (wanted + diffuse), 50.0 * wanted));
+    float dielectric = max(wanted - diffuse * l.metallic / (1.0 - l.metallic), 0.0);
     l.specular = sqrt(dielectric / (1.0 - l.metallic) / 0.16);
 
-    float scale = max((1.0 - l.metallic) * occlusion + l.metallic * scaleBias.x, 1e-3);
+    float scale = max((1.0 - l.metallic) * occlusion + l.metallic * slope, 1e-3);
     l.ambientDiffuse = l.diffuseColor * occlusion / scale;
-    l.albedo = max(l.ambientDiffuse + (reflection - dielectric * scaleBias.x - scaleBias.y) / scale, vec3(0.0));
+    l.albedo = max(l.ambientDiffuse + (reflection - reflected - (dielectric - wanted) * slope) / scale, vec3(0.0));
 }
 
 // PBS_LIT: the shader is lit like unity's Standard, and sets its surface with PBSApplyLighting
 #ifdef PBS_LIT
+// godot would dim reflections where there's little ambient light
+render_mode specular_occlusion_disabled;
+
 // unity's BRDF1 with the actual diffuse and specular colors: metallic can't express a specular color that's tinted
 // differently from the diffuse color, and SPECULAR is only meant for the environment (see PBSResolveAmbient)
 void light()
 {
     vec3 halfway = normalize(VIEW + LIGHT);
-    float nl = max(dot(NORMAL, LIGHT), 0.0);
-    float nv = max(abs(dot(NORMAL, VIEW)), 1e-4);
-    float nh = clamp(dot(NORMAL, halfway), 0.0, 1.0);
+    float nl = max(dot(pbsNormal, LIGHT), 0.0);
+    float nv = max(abs(dot(pbsNormal, VIEW)), 1e-4);
+    float nh = clamp(dot(pbsNormal, halfway), 0.0, 1.0);
     float lh = clamp(dot(LIGHT, halfway), 0.0, 1.0);
     vec3 incoming = LIGHT_COLOR * ATTENUATION * nl;
 
@@ -207,9 +193,20 @@ void light()
 // PBS_WRITES_NORMAL: the shader writes NORMAL instead of using a normal map
 #if !defined(PBS_WRITES_NORMAL) && (defined(_NORMALMAP) || defined(_PACKED_NORMALMAP) || defined(PBS_USE_NORMAL_MAP))
 #define PBSFinalNormal TangentToViewNormal(NORMAL_MAP * 2.0 - 1.0)
+#define PBSResetNormalMap NORMAL_MAP = vec3(0.5, 0.5, 1.0);
 #else
 #define PBSFinalNormal NORMAL
+#define PBSResetNormalMap
 #endif
+
+// back faces that keep their normal and steep bumps can face away from the viewer. unity still reflects the environment
+// normally there (it uses abs(ndv)), but godot fades it out and loses its color. so NORMAL, which is used for reflections,
+// always faces the viewer, while the actual normal is used for the ambient light (as the bent normal) and in light()
+#define PBSSplitNormal \
+    NORMAL = dot(pbsNormal, VIEW) < 0.0 ? -pbsNormal : pbsNormal; \
+    PBSResetNormalMap \
+    TANGENT = pbsNormal; \
+    BENT_NORMAL_MAP = vec3(1.0, 0.5, 0.5);
 
 // the shader has to set AO before PBSApplyLighting if this is enabled
 #if defined(_OCCLUSION) || defined(PBS_USE_OCCLUSION)
@@ -220,7 +217,9 @@ void light()
 
 #define PBSApplyLighting(l) \
     l.metallic = min(l.metallic, 0.99); \
-    PBSResolveAmbient(l, dot(PBSFinalNormal, VIEW), PBSFinalOcclusion); \
+    pbsNormal = normalize(PBSFinalNormal); \
+    PBSSplitNormal \
+    PBSResolveAmbient(l, dot(NORMAL, VIEW), PBSFinalOcclusion); \
     pbsSpecularColor = l.specularColor; pbsDiffuseColor = l.diffuseColor; pbsReflectivity = l.reflectivity; \
     pbsAmbientDiffuse = l.ambientDiffuse; \
     ALBEDO = l.albedo; METALLIC = l.metallic; ROUGHNESS = l.roughness; SPECULAR = l.specular
