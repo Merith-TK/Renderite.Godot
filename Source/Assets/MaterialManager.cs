@@ -20,7 +20,11 @@ public class MaterialManager
         OffsetFactorProperty = 3,
         OffsetUnitsProperty = 4,
         CullProperty = 5,
-        ZWriteProperty = 6
+        ZWriteProperty = 6,
+        StencilProperty = 7,
+        StencilCompProperty = 8,
+        StencilOpProperty = 9,
+        ColorMaskProperty = 10
         ;
     public static readonly List<StringName> PropertyIdMap = 
     [
@@ -30,25 +34,47 @@ public class MaterialManager
         "_OffsetFactor",
         "_OffsetUnits",
         "_Cull",
-        //"_ZWrite" TODO: this breaks text right now
+        "_ZWrite", //previously this broke text because ShaderInstance didn't put a newline after the ZWRITE_MODE define
+        "_Stencil",
+        "_StencilComp",
+        "_StencilOp",
+        "_ColorMask",
     ];
 
     public Dictionary<string, ShaderInstance> Shaders = new();
     public Dictionary<int, ShaderInstance> ShaderMap = new();
     public Dictionary<int, MaterialInstance> Materials = new();
     
+    private static string ShaderPath(string shaderName) => $"res://Resources/Shaders/{shaderName}.gdshader";
+
+    /// <summary>
+    /// Splits "Name KEYWORD1 KEYWORD2" (the unity source file name, then the enabled keywords) into the shader name and its
+    /// keywords. Unity file names can contain spaces ("XSToon2.0 Cutout", "FurFX 3.0 Shell 10Layer"), so the longest
+    /// leading run of tokens that names an existing shader wins, otherwise the first token is the name
+    /// </summary>
+    private static (string name, string[] keywords) ResolveShaderName(string file)
+    {
+        var tokens = file.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var count = tokens.Length; count > 1; count--)
+        {
+            var candidate = string.Join(' ', tokens.Take(count));
+            if (ResourceLoader.Exists(ShaderPath(candidate))) return (candidate, tokens.Skip(count).ToArray());
+        }
+        return (tokens.FirstOrDefault() ?? "", tokens.Skip(1).ToArray());
+    }
+
     public void Handle(ShaderUpload command)
     {
-        var shaderData = command.file.Split(" ");
-        var variants = shaderData.Skip(1).ToArray();
-        var shaderName = shaderData.First();
-
-        var path = $"res://Resources/Shaders/{shaderName}.gdshader";
+        var (shaderName, variants) = ResolveShaderName(command.file);
+        var path = ShaderPath(shaderName);
 
         if (Shaders.TryGetValue(command.file, out var s)) ShaderMap[command.assetId] = s;
         else
         {
-            var shader = new ShaderInstance();
+            var shader = new ShaderInstance
+            {
+                MeshVariant = ShaderInstance.MeshVariants.GetValueOrDefault(shaderName),
+            };
             if (ResourceLoader.Exists(path))
             {
                 //GD.Print($"Loading {path} with keywords {(variants.Length > 0 ? string.Join(" ", variants) : "none")}");
@@ -181,9 +207,17 @@ public class MaterialManager
                         break;
                     }
                     case MaterialPropertyUpdateType.SetRenderQueue:
+                    {
+                        //stencil effects depend on draw order, so map unity's render queue onto godot's render priority,
+                        //relative to the geometry (2000) or transparent (3000) queue. godot sorts opaque and transparent separately
+                        var queue = propertyId;
+                        var relative = queue >= 2500 ? queue - 3000 : queue - 2000;
+                        materialTarget.RenderPriority = Mathf.Clamp(relative, -128, 127);
+                        break;
+                    }
                     case MaterialPropertyUpdateType.SetInstancing:
                     {
-                        //neither are used?
+                        //not used?
                         break;
                     }
                     case MaterialPropertyUpdateType.SetRenderType:
@@ -279,6 +313,18 @@ public class MaterialManager
                                 materialTarget.ChangeBaseShader(variantValue, ShaderVariant.ZWriteMask);
                                 break;
                             }
+                            case StencilProperty:
+                                materialTarget.StencilRef = (int)value;
+                                break;
+                            case StencilCompProperty:
+                                materialTarget.StencilComp = (int)value;
+                                break;
+                            case StencilOpProperty:
+                                materialTarget.StencilOp = (int)value;
+                                break;
+                            case ColorMaskProperty:
+                                materialTarget.ColorMask = (int)value;
+                                break;
                             default:
                             {
                                 materialTarget.SetValue(PropertyIdMap[propertyId], value);

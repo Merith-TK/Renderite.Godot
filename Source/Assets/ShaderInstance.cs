@@ -1,9 +1,26 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Godot;
 
 namespace Renderite.Godot.Source;
+
+/// <summary>
+/// Alternate versions of a mesh that stand in for unity geometry shaders, see MeshAsset.GetVariantMesh
+/// </summary>
+public enum MeshVariant
+{
+    Default,
+    /// <summary>
+    /// De-indexed triangles with per corner barycentrics (Wireframe)
+    /// </summary>
+    Barycentric,
+    /// <summary>
+    /// Points expanded to quads (BillboardUnlit)
+    /// </summary>
+    Billboard,
+}
 
 public enum ShaderVariant
 {
@@ -31,6 +48,36 @@ public enum ShaderVariant
     ZWriteMask = 0b00000000_00000000_00000001_10000000,
     ZWriteOn = 0b00000000_00000000_00000000_10000000,
     ZWriteOff = 0b00000000_00000000_00000001_00000000,
+
+    //stencil, already converted to godot's model (see MaterialInstance.UpdateStencil)
+    //comparison: 0 = stencil disabled, otherwise StencilCompare + 1
+    StencilCompareMask  = 0b00000000_00000000_00001110_00000000,
+    StencilWrite        = 0b00000000_00000000_00010000_00000000,
+    StencilRefMask      = 0b00000000_00011111_11100000_00000000,
+    StencilMask = StencilCompareMask | StencilWrite | StencilRefMask,
+
+    //ColorMask 0, used by stencil writers that shouldn't be visible
+    ColorMaskNone       = 0b00000000_00100000_00000000_00000000,
+}
+
+public static class ShaderVariantBits
+{
+    public const int StencilCompareShift = 9;
+    public const int StencilRefShift = 13;
+}
+
+/// <summary>
+/// Godot's stencil comparisons (the compare_* keywords of stencil_mode)
+/// </summary>
+public enum StencilCompare
+{
+    Always,
+    Less,
+    Equal,
+    LessOrEqual,
+    Greater,
+    NotEqual,
+    GreaterOrEqual,
 }
 public class ShaderInstance
 {
@@ -41,7 +88,55 @@ public class ShaderInstance
         public int Users;
     }
     private readonly Dictionary<ShaderVariant, InternalShader> _shaderMap = new();
-    public string BaseShader;
+    public string BaseShader
+    {
+        get;
+        set
+        {
+            field = value;
+            ParsePasses();
+        }
+    }
+
+    /// <summary>
+    /// Unity shaders with several passes that only differ by a value (FurFX's shells) are ported as one shader that declares
+    /// the passes with a line "// RENDERITE_PASSES uniformName value0 value1 ...". MaterialInstance renders those with one
+    /// godot material per pass (chained with next_pass), each with the uniform set to its pass' value
+    /// </summary>
+    public string PassUniform { get; private set; }
+    public float[] PassValues { get; private set; } = [];
+
+    private const string PassesDirective = "// RENDERITE_PASSES ";
+
+    private void ParsePasses()
+    {
+        PassUniform = null;
+        PassValues = [];
+        if (BaseShader is null) return;
+        var index = BaseShader.IndexOf(PassesDirective, StringComparison.Ordinal);
+        if (index < 0) return;
+        var start = index + PassesDirective.Length;
+        var end = BaseShader.IndexOf('\n', start);
+        var tokens = BaseShader[start..(end < 0 ? BaseShader.Length : end)].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length < 2) return;
+        PassUniform = tokens[0];
+        PassValues = tokens.Skip(1).Select(i => float.Parse(i, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+    }
+
+    /// <summary>
+    /// Shaders that unity implements with a geometry shader, and the mesh variant (MeshAsset.GetVariantMesh) that stands in
+    /// for it. Matched against the shader name sent in ShaderUpload
+    /// </summary>
+    public static readonly Dictionary<string, MeshVariant> MeshVariants = new()
+    {
+        ["Wireframe"] = MeshVariant.Barycentric,
+        ["WireframeDoubleSided"] = MeshVariant.Barycentric,
+        ["WireframeUnlitTransition"] = MeshVariant.Barycentric,
+        ["BillboardUnlit"] = MeshVariant.Billboard,
+        ["XSToon2.0_WireframeOverride"] = MeshVariant.Barycentric,
+        ["XSToon2.0_WireframeOverride_A2C"] = MeshVariant.Barycentric,
+    };
+    public MeshVariant MeshVariant;
 
     public void Return(ShaderVariant variant)
     {
@@ -86,7 +181,35 @@ public class ShaderInstance
                 if (depth > 0) code.Append(depth is ShaderVariant.ZTestInvert ? "#define ZTEST_MODE 1\n" : "#define ZTEST_MODE 2\n");
 
                 var zwrite = variant & ShaderVariant.ZWriteMask;
-                if (zwrite > 0) code.Append(zwrite is ShaderVariant.ZWriteOn ? "#define ZWRITE_MODE 0" : "#define ZWRITE_MODE 1");
+                if (zwrite > 0) code.Append(zwrite is ShaderVariant.ZWriteOn ? "#define ZWRITE_MODE 0\n" : "#define ZWRITE_MODE 1\n");
+
+                //stencil variant, consumed by ResoniteStencil.gdshaderinc
+                var compare = ((int)(variant & ShaderVariant.StencilCompareMask)) >> ShaderVariantBits.StencilCompareShift;
+                if (compare > 0)
+                {
+                    var compareKeyword = (StencilCompare)(compare - 1) switch
+                    {
+                        StencilCompare.Less => "compare_less",
+                        StencilCompare.Equal => "compare_equal",
+                        StencilCompare.LessOrEqual => "compare_less_or_equal",
+                        StencilCompare.Greater => "compare_greater",
+                        StencilCompare.NotEqual => "compare_not_equal",
+                        StencilCompare.GreaterOrEqual => "compare_greater_or_equal",
+                        _ => "compare_always",
+                    };
+                    var write = (variant & ShaderVariant.StencilWrite) != 0;
+                    var read = compareKeyword != "compare_always";
+                    var reference = ((int)(variant & ShaderVariant.StencilRefMask)) >> ShaderVariantBits.StencilRefShift;
+                    var flags = (read, write) switch
+                    {
+                        (true, true) => "read, write",
+                        (false, true) => "write",
+                        _ => "read",
+                    };
+                    code.Append($"#define STENCIL_MODE_ARGS {flags}, {compareKeyword}, {reference}\n");
+                }
+
+                if ((variant & ShaderVariant.ColorMaskNone) != 0) code.Append("#define COLOR_MASK_NONE\n");
 
                 code.Append(BaseShader);
                 value.Shader.Code = code.ToString();
