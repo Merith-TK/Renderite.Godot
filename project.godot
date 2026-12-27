@@ -50,6 +50,10 @@ renderite_ambient_direction={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+renderite_ambient_color={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 renderite_main_light={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

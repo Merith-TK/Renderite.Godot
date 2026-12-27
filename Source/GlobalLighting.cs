@@ -1,4 +1,5 @@
 using Godot;
+using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.Scene;
 using Renderite.Shared;
 
@@ -11,8 +12,10 @@ namespace Renderite.Godot.Source;
 public static class GlobalLighting
 {
     private static readonly StringName AmbientDirection = "renderite_ambient_direction";
+    private static readonly StringName AmbientColor = "renderite_ambient_color";
     private static readonly StringName MainLight = "renderite_main_light";
     private static Vector3 _ambientDirection;
+    private static Vector3 _ambientColor;
     private static Vector4 _mainLight;
 
     public static void Apply(RenderSpace space) => Apply(space.AmbientLight, FindMainLight(space));
@@ -27,6 +30,16 @@ public static class GlobalLighting
         {
             _ambientDirection = direction;
             RenderingServer.GlobalShaderParameterSet(AmbientDirection, direction);
+        }
+
+        //ShadeSH9(0, 1, 0, 1)
+        var color = ambient.sh0.ToGodotLiteral() * 0.2820948f + ambient.sh1.ToGodotLiteral() * 0.48860252f
+            - ambient.sh6.ToGodotLiteral() * 0.31539157f - ambient.sh8.ToGodotLiteral() * 0.54627424f;
+        color = color.Max(0);
+        if (color != _ambientColor)
+        {
+            _ambientColor = color;
+            RenderingServer.GlobalShaderParameterSet(AmbientColor, color);
         }
 
         var light = mainLight == Vector3.Zero ? Vector4.Zero : new Vector4(mainLight.X, mainLight.Y, mainLight.Z, 1);

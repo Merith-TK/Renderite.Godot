@@ -128,25 +128,10 @@ varying float pbsReflectivity;
 varying vec3 pbsAmbientDiffuse;
 varying vec3 pbsNormal; // the final normal, NORMAL is only for reflections (see PBSSplitNormal)
 
-// Finds the ALBEDO, METALLIC and SPECULAR that make godot's ambient light the same as unity's (direct light doesn't use
-// them, see light()). Two things are different:
-// - reflections of the environment get much stronger at grazing angles in unity (FresnelLerp towards grazingTerm), and
-//   occlusion applies to them too. see GodotReflection.gdshaderinc for godot
-// - unity's diffuse and specular colors are independent. metallic and SPECULAR are picked to get the right amount of
-//   reflection, and ALBEDO so that the sum of diffuse light and reflections has the right color
-void PBSResolveAmbient(inout PBSLighting l, float ndv, float occlusion)
+// Makes godot reflect this fraction (reflection) of the environment, while the ambient light is multiplied with l.diffuseColor
+void PBSResolveReflection(inout PBSLighting l, float ndv, float occlusion, vec3 reflection)
 {
     const vec3 average = vec3(1.0 / 3.0);
-    float smoothness = 1.0 - l.roughness;
-    float grazing = clamp(smoothness + l.reflectivity, 0.0, 1.0);
-    float a = l.roughness * l.roughness;
-    #ifdef PBS_TOON_REFLECTION
-    // ToonBRDF_Indirect
-    vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - clamp(ndv, 0.0, 1.0), 4.0)) * occlusion;
-    #else
-    vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - clamp(ndv, 0.0, 1.0), 5.0)) / (a * a + 1.0) * occlusion;
-    #endif
-
     float reflected, slope;
     float wanted = GodotReflectionF0(l.roughness, ndv, dot(reflection, average), reflected, slope);
 
@@ -162,6 +147,26 @@ void PBSResolveAmbient(inout PBSLighting l, float ndv, float occlusion)
     float scale = max((1.0 - l.metallic) * occlusion + l.metallic * slope, 1e-3);
     l.ambientDiffuse = l.diffuseColor * occlusion / scale;
     l.albedo = max(l.ambientDiffuse + (reflection - reflected - (dielectric - wanted) * slope) / scale, vec3(0.0));
+}
+
+// Finds the ALBEDO, METALLIC and SPECULAR that make godot's ambient light the same as unity's (direct light doesn't use
+// them, see light()). Two things are different:
+// - reflections of the environment get much stronger at grazing angles in unity (FresnelLerp towards grazingTerm), and
+//   occlusion applies to them too. see GodotReflection.gdshaderinc for godot
+// - unity's diffuse and specular colors are independent. metallic and SPECULAR are picked to get the right amount of
+//   reflection, and ALBEDO so that the sum of diffuse light and reflections has the right color
+void PBSResolveAmbient(inout PBSLighting l, float ndv, float occlusion)
+{
+    float smoothness = 1.0 - l.roughness;
+    float grazing = clamp(smoothness + l.reflectivity, 0.0, 1.0);
+    float a = l.roughness * l.roughness;
+    #ifdef PBS_TOON_REFLECTION
+    // ToonBRDF_Indirect
+    vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - clamp(ndv, 0.0, 1.0), 4.0)) * occlusion;
+    #else
+    vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - clamp(ndv, 0.0, 1.0), 5.0)) / (a * a + 1.0) * occlusion;
+    #endif
+    PBSResolveReflection(l, ndv, occlusion, reflection);
 }
 
 // PBS_LIT: the shader is lit like unity's Standard, and sets its surface with PBSApplyLighting
