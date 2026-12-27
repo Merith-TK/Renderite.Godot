@@ -1,0 +1,49 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the renderer process: `Source/Bootstrapper.cs` launches Resonite's `Renderite.Host.dll` with a random `-shmprefix`, and `Source/RendererManager.cs` talks to it over Cloudtoid shared-memory queues (Primary + Background `MessagingManager`s). Requires the patch mod from https://github.com/Frozenreflex/Renderite.Godot.Patches and a Resonite prerelease.
+
+## Architecture
+
+- **Command dispatch**: both queues call `RendererManager.HandleRenderCommand`, which handles init, frame submit and shared-memory release itself; everything else falls through to the switch in `AssetManager.HandleRenderCommand` (meshes, shaders, materials, textures). Commands with no case are silently ignored. Asset results go back over `BackgroundMessagingManager`.
+- **Threading**: command handlers run off the main thread, so asset code must not touch scene nodes. `FrameSubmitData` is only stored there (`_frameData`); `RendererManager._Process` sends `FrameStartData`, spin-waits for that frame, then applies it on the main thread.
+- **Frame flow**: `HandleFrameUpdate` → one `RenderSpace` per host space (transforms, meshes, skinned meshes, lights) → `HeadOutputManager` (camera/XR), `SkyboxManager`, `InputManager`.
+- **Scene objects**: only transforms are nodes (`TransformNode`). Renderables (`SceneInstance` subclasses) and assets are raw `RenderingServer` RIDs that must be freed by hand.
+- **Index-based lists**: the host refers to transforms and renderables by list index, and removal is swap-with-last. Keep that order exactly or later updates hit the wrong object. A negative index ends an update buffer.
+- **Shared memory**: bulk data arrives as buffer descriptors, read with `SharedMemoryAccessor.Instance.AccessData`. The spans point at host-owned memory; copy anything kept past the handler. Commands are pooled: `PackerMemoryPool.Instance.Return` them once and don't use them afterwards.
+- **Materials**: Godot fixes blend/cull/depth/stencil state per shader, so `MaterialInstance` maps Unity's render-state properties to `ShaderVariant` bits and `ShaderInstance` compiles one shader per combination via `#define`s. A new render state needs the bits, the define, and a matching `Resources/ShaderIncs/` include.
+- **Mesh variants**: Unity geometry shaders are replaced by pre-expanded meshes (`MeshAsset.GetVariantMesh`), chosen by shader name in `ShaderInstance.MeshVariants`.
+- **Coordinates**: Unity is left-handed, so X is flipped. In `TransformHelpers`, `ToGodot`/`ToRenderite` convert; the `*Literal` versions don't (use them for scale).
+
+## Building
+
+- Don't build or run the project — the user builds and verifies in the Godot editor. Note when a change needs to be tested in-editor. There are no automated tests.
+- `Godot.NET.Sdk/4.7.x`, `net10.0`, `LangVersion=preview`, `AllowUnsafeBlocks=true`. README's "Godot 4.5" is stale.
+- No NuGet: all references (Renderite.Shared, Elements.Data, Enums.NET, YellowDogMan.Cloudtoid.Interprocess, Logging.Abstractions) are `HintPath`s into `$(RenderitePath)Renderite.Renderer_Data/Managed/`, resolved from a gitignored `./Renderite/` folder or hardcoded Steam install paths in the csproj. Types like `RendererCommand`, `FrameSubmitData`, `ShaderUpload` come from those proprietary DLLs, not this repo.
+- Launch flags (parsed with loose `Contains` in `RendererManager._Ready`): `--resonitepath <dir>`, `--executable <dotnet>`, `--noautolaunch` (prints shmprefix to start the host manually), `--resoniteargs ...` (rest passed to host).
+
+## Never commit
+
+- Machine-specific edits: extra `RenderitePath` Steam-library lines in `Renderite.Godot.csproj`, and `editor/run/main_run_args` changes in `project.godot`.
+- `Resources/Shaders_Unity/` — proprietary Unity shader dumps kept locally as porting reference only.
+- `Renderite/`, `*.csproj.old*`, `addons/debug_draw_3d/libs/~*.dll` (editor lock copies).
+
+## Godot gotchas
+
+- `*.uid` files are committed; keep them paired with their resource when adding/moving/renaming (new resources get a new `uid://` file).
+- `.tscn` and `project.godot` are editor-managed — make minimal, surgical edits.
+- Shaders are loaded by name at runtime from `res://Resources/Shaders/<Name>.gdshader` (`MaterialManager.Handle(ShaderUpload)`), with Unity keywords prepended as `#define`s. `<Name>` is the Unity source file name without `.shader` (the patch mod sends `SourceFile.FileName`), e.g. `Gamma_PerObject`, not the FrooxEngine material name. Names can contain spaces (`XSToon2.0 Cutout`, `FurFX 3.0 Shell 10Layer`); the file keeps them. See `WRITING_SHADERS.md` and the `port-shader` skill.
+
+## Conventions
+
+- File-scoped namespaces, which don't always match the folder: `Assets/` and `Space/` use `Renderite.Godot.Source`, `Space/Scene/` uses `Renderite.Godot.Source.Scene`; `Helpers/` and `SharedMemory/` match. Copy the neighbouring files.
+- Scene-level managers (`RendererManager`, `InputManager`, `HeadOutputManager`) are nodes in `Scenes/Main.tscn` with a static `Instance`. Asset managers are plain classes reached through `RendererManager.Instance.AssetManager`.
+- Private fields `_camelCase`; `var` everywhere; 4-space indent; LF line endings (`.gitattributes`). Style rules live in `.editorconfig`.
+- Don't run `dotnet format` on existing files: the code isn't formatter-clean (aligned enum values, indented comment blocks), so it rewrites untouched lines. Match the surrounding style by hand.
+
+## Git
+
+- Feature branch off `master`, PR upstream (Frozenreflex/Renderite.Godot).
