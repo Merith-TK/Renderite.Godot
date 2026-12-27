@@ -12,7 +12,8 @@ uniform vec4 _ColorTint : source_color = vec4(1.0);
 ColorTexture2DWhite(ColorGradient)
 uniform vec4 _EmissionColor : source_color = vec4(0.0);
 ColorTexture2DWhite(EmissionGradient)
-MapTexture2DOne(GlossGradient)
+// a gradient like the others, so usually sRGB. it has to be decoded before filtering like in unity
+ColorTexture2DWhite(GlossGradient)
 MapTexture2D(NormalMap)
 STData(NormalMap)
 
