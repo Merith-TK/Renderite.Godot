@@ -46,7 +46,7 @@ public class MaterialInstance
         {
             if (field == value) return;
             field = value;
-            foreach (var material in AllMaterials) RenderingServer.MaterialSetRenderPriority(material, value);
+            UpdatePassPriorities();
         }
     }
     private void UpdateBlendMode()
@@ -320,6 +320,16 @@ public class MaterialInstance
     }
 
     /// <summary>
+    /// Unity draws passes in order. godot sorts surfaces with the same depth and priority arbitrarily, so each pass needs its own
+    /// </summary>
+    private void UpdatePassPriorities()
+    {
+        var passes = AllMaterials.ToArray();
+        var first = Mathf.Min(RenderPriority, 128 - passes.Length);
+        for (var i = 0; i < passes.Length; i++) RenderingServer.MaterialSetRenderPriority(passes[i], first + i);
+    }
+
+    /// <summary>
     /// Creates or frees the extra pass materials for the current shader, and sets each pass' uniform
     /// </summary>
     private void UpdatePasses()
@@ -334,13 +344,13 @@ public class MaterialInstance
             {
                 var material = RenderingServer.MaterialCreate();
                 RenderingServer.MaterialSetShader(material, _shaderRid);
-                RenderingServer.MaterialSetRenderPriority(material, RenderPriority);
                 foreach (var (name, value) in _params) RenderingServer.MaterialSetParam(material, name, ConvertColor(name, value));
                 _passMaterials[i] = material;
             }
             var chain = AllMaterials.ToArray();
             for (var i = 0; i < chain.Length; i++)
                 RenderingServer.MaterialSetNextPass(chain[i], i + 1 < chain.Length ? chain[i + 1] : new Rid());
+            UpdatePassPriorities();
         }
         if (values.Length == 0) return;
         var passes = AllMaterials.ToArray();
