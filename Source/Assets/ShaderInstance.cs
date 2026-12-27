@@ -94,6 +94,7 @@ public class ShaderInstance
         set
         {
             field = value;
+            _colorUniforms = null;
             ParsePasses();
         }
     }
@@ -105,6 +106,24 @@ public class ShaderInstance
     /// </summary>
     public string PassUniform { get; private set; }
     public float[] PassValues { get; private set; } = [];
+
+    /// <summary>
+    /// Names of the uniforms declared as source_color, see MaterialInstance.ConvertColor
+    /// </summary>
+    public HashSet<StringName> ColorUniforms
+    {
+        get
+        {
+            if (_colorUniforms is not null) return _colorUniforms;
+            if (BaseShader is null) return [];
+            //parsed separately from the variants, which don't differ in uniforms. godot reports source_color vectors as colors
+            var shader = new Shader { Code = BaseShader };
+            _colorUniforms = RenderingServer.GetShaderParameterList(shader.GetRid())
+                .Where(i => i["type"].AsInt32() == (int)global::Godot.Variant.Type.Color).Select(i => i["name"].AsStringName()).ToHashSet();
+            return _colorUniforms;
+        }
+    }
+    private HashSet<StringName> _colorUniforms;
 
     private const string PassesDirective = "// RENDERITE_PASSES ";
 

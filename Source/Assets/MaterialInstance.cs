@@ -200,7 +200,19 @@ public class MaterialInstance
     private void SetParam(StringName name, Variant value)
     {
         _params[name] = value;
-        foreach (var material in AllMaterials) RenderingServer.MaterialSetParam(material, name, value);
+        var converted = ConvertColor(name, value);
+        foreach (var material in AllMaterials) RenderingServer.MaterialSetParam(material, name, converted);
+    }
+
+    /// <summary>
+    /// The host sends colors sRGB encoded. unity decodes them when the shader declares the property as Color, ports mark those
+    /// uniforms as source_color. godot only does the same for Color values, vectors are always passed as they are
+    /// </summary>
+    private Variant ConvertColor(StringName name, Variant value)
+    {
+        if (value.VariantType is not global::Godot.Variant.Type.Vector4 || !(Shader?.ColorUniforms.Contains(name) ?? false)) return value;
+        var v = value.AsVector4();
+        return new Color(v.X, v.Y, v.Z, v.W);
     }
     public void SetTexture(int id, TextureEntry entry)
     {
@@ -238,6 +250,13 @@ public class MaterialInstance
             UseBlendMode = false;
             SetShaderRid(field?.GetShader(Variant) ?? new Rid());
             old?.Return(Variant); //after the materials stopped using it
+            //the new shader can declare different properties as colors
+            foreach (var (name, param) in _params)
+            {
+                if (param.VariantType is not global::Godot.Variant.Type.Vector4) continue;
+                var converted = ConvertColor(name, param);
+                foreach (var material in AllMaterials) RenderingServer.MaterialSetParam(material, name, converted);
+            }
             UpdatePasses();
             //_paramCache.Clear();
             foreach (var entry in _textureCache.Where(i => i.Value is not null)) entry.Value.FlagsChanged -= EntryOnFlagsChanged;
@@ -316,7 +335,7 @@ public class MaterialInstance
                 var material = RenderingServer.MaterialCreate();
                 RenderingServer.MaterialSetShader(material, _shaderRid);
                 RenderingServer.MaterialSetRenderPriority(material, RenderPriority);
-                foreach (var (name, value) in _params) RenderingServer.MaterialSetParam(material, name, value);
+                foreach (var (name, value) in _params) RenderingServer.MaterialSetParam(material, name, ConvertColor(name, value));
                 _passMaterials[i] = material;
             }
             var chain = AllMaterials.ToArray();

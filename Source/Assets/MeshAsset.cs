@@ -221,9 +221,21 @@ public class MeshAsset
         };
     }
     /// <summary>
-    /// Converts unity tangents (x, y, z, w per vertex) to the array godot expects
+    /// Converts unity tangents (x, y, z, w per vertex) to the array godot expects. The X axis is flipped like for positions and
+    /// normals, and since mirroring also turns cross(normal, tangent) around, so is the bitangent sign in w
     /// </summary>
-    public static float[] ConvertTangents(float[] tangents) => tangents;
+    public static float[] ConvertTangents(float[] tangents)
+    {
+        var converted = new float[tangents.Length];
+        for (var i = 0; i + 3 < tangents.Length; i += 4)
+        {
+            converted[i + 0] = -tangents[i + 0];
+            converted[i + 1] = tangents[i + 1];
+            converted[i + 2] = tangents[i + 2];
+            converted[i + 3] = -tangents[i + 3];
+        }
+        return converted;
+    }
     /// <summary>
     /// Whether a tangent survives godot's octahedral compression (unit length xyz, w = +-1)
     /// </summary>
