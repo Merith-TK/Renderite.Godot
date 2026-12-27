@@ -205,6 +205,9 @@ public partial class RendererManager : Node
             SkyboxManager.Apply(activeRenderSpace.SkyboxMaterialId);
             GlobalLighting.Apply(activeRenderSpace);
         }
+        //like in unity there's no overlay layer in VR
+        var overlayTransform = HeadOutputManager.Instance.OverlayTransform;
+        foreach (var space in Spaces.Values) space.UpdateOverlayLayers(overlayTransform, !submitData.vrActive);
 
         if (submitData.outputState is not null)
             InputManager.Instance.Handle(submitData.outputState);

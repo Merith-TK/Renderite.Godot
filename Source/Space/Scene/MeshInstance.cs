@@ -134,6 +134,7 @@ public class MeshInstance : AssetSceneInstance
             RenderingServer.InstanceSetBase(InstanceRid, NullRid);
             UpdateTransform();
             OnVisibilityChanged();
+            UpdateLayerMask();
         }
         //unity sorts the materials of a renderer by queue, then in the order they're assigned
         var order = Enumerable.Range(0, count).OrderBy(i => Materials.ElementAtOrDefault(i)?.RenderQueue ?? 0).ToArray();
@@ -161,6 +162,11 @@ public class MeshInstance : AssetSceneInstance
     {
         base.UpdateTransform();
         foreach (var layer in _layers) RenderingServer.InstanceSetTransform(layer, Base.GlobalTransform);
+    }
+    protected override void UpdateLayerMask()
+    {
+        RenderingServer.InstanceSetLayerMask(InstanceRid, Base.LayerMask);
+        foreach (var layer in _layers) RenderingServer.InstanceSetLayerMask(layer, Base.LayerMask);
     }
     protected override void OnVisibilityChanged()
     {

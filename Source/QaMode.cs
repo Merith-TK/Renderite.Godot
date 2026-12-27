@@ -200,6 +200,7 @@ public partial class QaMode : Node
                         overlay = space.IsOverlay,
                         instance = mesh.InstanceRid.Id,
                         skinned = mesh is SkinnedMeshInstance,
+                        layer = mesh.Base.Layer?.ToString(),
                         position = Numbers(origin),
                         distance = camera.GlobalPosition.DistanceTo(origin),
                         sortingOrder = mesh.SortingOrder,

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -34,6 +35,9 @@ public enum TextureFlags
     ProfileNone = 0,
     ProfileLinear = 1 << 6,
     ProfileSRGB = 2 << 6,
+
+    //unity's textures start at the bottom, but godot's render textures at the top
+    FlipV = 1 << 8,
 }
 public class TextureEntry
 {
@@ -57,8 +61,69 @@ public class TextureEntry
     /// </summary>
     public int IncompleteUploads;
 }
+/// <summary>
+/// A texture that a camera draws to (CameraInstance)
+/// </summary>
+public class RenderTextureEntry : TextureEntry
+{
+    private readonly Rid _viewport = RenderingServer.ViewportCreate();
+    private Rid _camera;
+
+    public RenderTextureEntry()
+    {
+        RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Disabled);
+        RenderingServer.ViewportSetUseHdr2D(_viewport, true); //keeps the colors linear, unity uses half floats too
+        RenderingServer.ViewportSetSize(_viewport, 4, 4);
+        RenderingServer.ViewportSetActive(_viewport, true);
+        Rid = RenderingServer.ViewportGetTexture(_viewport);
+    }
+
+    public void SetSize(int width, int height)
+    {
+        Width = Mathf.Clamp(width, 4, 8192);
+        Height = Mathf.Clamp(height, 4, 8192);
+        RenderingServer.ViewportSetSize(_viewport, Width, Height);
+    }
+
+    public void Attach(Rid camera, bool enabled, bool transparent)
+    {
+        _camera = camera;
+        RenderingServer.ViewportSetScenario(_viewport, Main.Scenario);
+        //makes it draw before the window, which would show the last frame otherwise
+        RenderingServer.ViewportSetParentViewport(_viewport, Main.Instance.GetViewport().GetViewportRid());
+        RenderingServer.ViewportAttachCamera(_viewport, camera);
+        RenderingServer.ViewportSetTransparentBackground(_viewport, transparent);
+        RenderingServer.ViewportSetUpdateMode(_viewport, enabled ? RenderingServer.ViewportUpdateMode.Always : RenderingServer.ViewportUpdateMode.Disabled);
+    }
+    public void Detach(Rid camera)
+    {
+        if (_camera != camera) return; //another one uses it now
+        _camera = new Rid();
+        RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Disabled);
+        RenderingServer.ViewportAttachCamera(_viewport, new Rid());
+    }
+
+    public void Free() => RenderingServer.FreeRid(_viewport);
+}
 public class TextureManager
 {
+    //cameras and materials can use one before its format arrives, on different threads
+    private readonly ConcurrentDictionary<int, Lazy<RenderTextureEntry>> _renderTextures = new();
+    public RenderTextureEntry GetRenderTexture(int id) => _renderTextures.GetOrAdd(id, _ => new Lazy<RenderTextureEntry>(() => new RenderTextureEntry())).Value;
+
+    public void Handle(SetRenderTextureFormat command)
+    {
+        var entry = GetRenderTexture(command.assetId);
+        entry.SetSize(command.size.x, command.size.y);
+        entry.Flags = EnumHelpers.Convert(command.filterMode, command.wrapU, command.wrapV) | TextureFlags.FlipV;
+        entry.InvokeFlagsChanged();
+        RendererManager.Instance.BackgroundMessagingManager.SendCommand(new RenderTextureResult { assetId = command.assetId, instanceChanged = true });
+    }
+    public void Handle(UnloadRenderTexture command)
+    {
+        if (_renderTextures.TryRemove(command.assetId, out var entry)) entry.Value.Free();
+    }
+
     public Dictionary<int, TextureEntry> Texture2Ds = new();
     public Dictionary<int, TextureEntry> Texture3Ds = new();
     public Dictionary<int, TextureEntry> Cubemaps = new();
@@ -70,12 +135,13 @@ public class TextureManager
     {
         if (packedId < 0) return null;
         IdPacker<TextureAssetType>.Unpack(packedId, out var id, out var type);
-        //TODO: render textures, video textures and desktops
+        //TODO: video textures and desktops
         return type switch
         {
             TextureAssetType.Texture2D => Texture2Ds.GetValueOrDefault(id),
             TextureAssetType.Texture3D => Texture3Ds.GetValueOrDefault(id),
             TextureAssetType.Cubemap => Cubemaps.GetValueOrDefault(id),
+            TextureAssetType.RenderTexture => GetRenderTexture(id),
             _ => null,
         };
     }

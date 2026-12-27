@@ -21,6 +21,7 @@ public class SceneInstance
             if (field == value) return;
             if (value) UpdateTransform();
             field = value;
+            if (value) OnVisibilityChanged();
         }
     }
 
@@ -36,12 +37,18 @@ public class SceneInstance
         RenderingServer.InstanceSetScenario(InstanceRid, Main.Scenario);
         Base.GlobalTransformChanged += BaseOnGlobalTransformChanged;
         Base.VisibilityChanged += OnVisibilityChanged;
+        Base.LayerChanged += OnLayerChanged;
         OnInitialize();
+        UpdateLayerMask();
         Initialized = true;
     }
     protected virtual void OnInitialize()
     {
         
+    }
+    private void OnLayerChanged(TransformNode obj) => UpdateLayerMask();
+    protected virtual void UpdateLayerMask()
+    {
     }
     protected virtual void OnVisibilityChanged()
     {
@@ -58,6 +65,7 @@ public class SceneInstance
     {
         Base.GlobalTransformChanged -= BaseOnGlobalTransformChanged;
         Base.VisibilityChanged -= OnVisibilityChanged;
+        Base.LayerChanged -= OnLayerChanged;
         Base = null;
         RenderingServer.FreeRid(InstanceRid);
         InstanceRid = new Rid();

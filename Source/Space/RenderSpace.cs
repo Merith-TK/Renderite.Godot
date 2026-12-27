@@ -28,6 +28,8 @@ public partial class RenderSpace : Node3D
     public readonly SceneInstanceList<MeshInstance> Meshes;
     public readonly SceneInstanceList<SkinnedMeshInstance> SkinnedMeshes;
     public readonly SceneInstanceList<LightInstance> Lights;
+    public readonly SceneInstanceList<LayerInstance> Layers;
+    public readonly SceneInstanceList<CameraInstance> Cameras;
     private bool _lastPrivate;
     private bool _lastActive;
     public Transform3D RootTransform => TransformHelpers.TransformFromTRS(RootPosition, RootRotation, RootScale);
@@ -37,6 +39,8 @@ public partial class RenderSpace : Node3D
         Meshes = new SceneInstanceList<MeshInstance>(this);
         SkinnedMeshes = new SceneInstanceList<SkinnedMeshInstance>(this);
         Lights = new SceneInstanceList<LightInstance>(this);
+        Layers = new SceneInstanceList<LayerInstance>(this);
+        Cameras = new SceneInstanceList<CameraInstance>(this);
     }
 
     public void UpdateOverlayPositioning(Transform3D referenceTransform)
@@ -80,6 +84,8 @@ public partial class RenderSpace : Node3D
         if (data.meshRenderersUpdate is not null) HandleMeshRenderablesUpdate(data.meshRenderersUpdate);
         if (data.skinnedMeshRenderersUpdate is not null) HandleSkinnedMeshRenderablesUpdate(data.skinnedMeshRenderersUpdate);
         if (data.lightsUpdate is not null) HandleLightsUpdate(data.lightsUpdate);
+        if (data.camerasUpdate is not null) HandleCamerasUpdate(data.camerasUpdate);
+        if (data.layersUpdate is not null) HandleLayersUpdate(data.layersUpdate);
         if (data.reflectionProbeSH2Taks is not null)
         {
             if (!data.reflectionProbeSH2Taks.tasks.IsEmpty)
@@ -144,6 +150,48 @@ public partial class RenderSpace : Node3D
                 var node = Nodes[poseUpdate.transformId];
                 node.Transform = poseUpdate.pose.ToGodot();
             }
+        }
+    }
+
+    private void HandleCamerasUpdate(CameraRenderablesUpdate update)
+    {
+        Cameras.HandleAdditionRemoval(update);
+        if (update.states.IsEmpty) return;
+        var states = SharedMemoryAccessor.Instance.AccessData(update.states);
+        var ids = update.transformIds.IsEmpty ? [] : SharedMemoryAccessor.Instance.AccessData(update.transformIds).ToArray();
+        var index = 0;
+        foreach (var state in states)
+        {
+            if (state.renderableIndex < 0) break;
+            var selective = ids.Skip(index).Take(state.selectiveRenderCount).Select(i => Nodes.ElementAtOrDefault(i)).ToArray();
+            index += state.selectiveRenderCount;
+            var excluded = ids.Skip(index).Take(state.excludeRenderCount).Select(i => Nodes.ElementAtOrDefault(i)).ToArray();
+            index += state.excludeRenderCount;
+            Cameras[state.renderableIndex].UpdateState(state, selective, excluded);
+        }
+    }
+
+    private void HandleLayersUpdate(LayerUpdate update)
+    {
+        Layers.HandleAdditionRemoval(update);
+        if (update.layerAssignments.IsEmpty) return;
+        //one for each added layer
+        var assignments = SharedMemoryAccessor.Instance.AccessData(update.layerAssignments);
+        var index = 0;
+        foreach (var layer in Layers)
+            if (layer.Type is null && index < assignments.Length) layer.SetLayer(assignments[index++]);
+    }
+
+    /// <summary>
+    /// Moves everything on the overlay layer in front of the camera. Has to be called after every update, which can move it back
+    /// </summary>
+    public void UpdateOverlayLayers(Transform3D transform, bool visible)
+    {
+        foreach (var layer in Layers)
+        {
+            if (layer.Type is not LayerType.Overlay) continue;
+            if (layer.Base.Visible != visible) layer.Base.Visible = visible;
+            if (visible && layer.Base.GlobalTransform != transform) layer.Base.GlobalTransform = transform;
         }
     }
 

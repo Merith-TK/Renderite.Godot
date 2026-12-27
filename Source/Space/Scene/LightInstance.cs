@@ -8,6 +8,9 @@ public class LightInstance : AssetSceneInstance
     public RenderingServer.LightType Type = (RenderingServer.LightType)(-1);
     public float Brightness;
     
+    //lights shine on everything and for every camera, in unity they do even on a hidden layer
+    protected override void UpdateLayerMask() => RenderingServer.InstanceSetLayerMask(InstanceRid, uint.MaxValue);
+
     protected override void BaseOnGlobalTransformChanged(TransformNode obj)
     {
         var transform = obj.GlobalTransform;

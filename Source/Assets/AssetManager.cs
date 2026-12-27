@@ -38,7 +38,6 @@ public class AssetManager
     public MaterialManager MaterialManager = new();
     public Dictionary<int, MeshAsset> Meshes = new();
     public TextureManager TextureManager = new();
-    //public AssetContainer RenderTextures = new();
 
     public MeshAsset GetMesh(int index)
     {
@@ -141,6 +140,18 @@ public class AssetManager
                 {
                     TextureManager.Handle(unloadTexture2D);
                     PackerMemoryPool.Instance.Return(unloadTexture2D);
+                    break;
+                }
+            case SetRenderTextureFormat setRenderTextureFormat:
+                {
+                    TextureManager.Handle(setRenderTextureFormat);
+                    PackerMemoryPool.Instance.Return(setRenderTextureFormat);
+                    break;
+                }
+            case UnloadRenderTexture unloadRenderTexture:
+                {
+                    TextureManager.Handle(unloadRenderTexture);
+                    PackerMemoryPool.Instance.Return(unloadRenderTexture);
                     break;
                 }
             case SetCubemapFormat setCubemapFormat:
