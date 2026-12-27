@@ -5,10 +5,10 @@
 // (ramp diffuse, shadow rim, GGX specular, rim light, subsurface scattering, lit outlines) and godot does the indirect
 // lighting: its ambient stands in for XSToon's light probe color (ShadeSH9), and its reflections for the PBR reflection
 // probe sampling (METALLIC/ROUGHNESS are set to match). Differences:
-// - XSToon blends the light direction with the light probes' dominant direction, and fakes a light from the probes when
-//   there's no realtime light. Here only actual lights are used (with no lights, the surface is just ambient lit)
+// - lights are bent towards the ambient light, but only directional ones. without a directional light, the ambient light is
+//   used as one for the diffuse part, but not for the rim, specular and subsurface terms
 // - the shadow rim only darkens the direct diffuse light, not the ambient
-// - the ambient part of reflections and the matcap is darkened by the average of the ramp, not its value for the light
+// - the ambient part of reflections and the matcap is darkened by the main light's ramp, but not by its shadows
 // - the rim's environment tint (_RimCubemapTint) has no environment sample
 //
 // Define before including (from the shader variant files):
@@ -177,7 +177,7 @@ varying vec3 xsOcclusion;
 varying vec3 xsMatcap;
 varying float xsRoughness;   // XSToon's remapped roughness (metallicSmoothness.w)
 
-#define XSUV(set) (int(set) == 0 ? UV : UV2)
+#define XSUV(set) (int(set) == 0 ? xsUv : xsUv2)
 
 float XSDither8x8Bayer(int x, int y)
 {
@@ -193,6 +193,7 @@ float XSDither8x8Bayer(int x, int y)
     return dither[y * 8 + x] / 64.0;
 }
 
+// y points up like in unity
 float XSCalcDither(vec2 pixel)
 {
     ivec2 p = ivec2(mod(floor(pixel), 8.0));
@@ -228,6 +229,8 @@ void vertex()
 
 void fragment()
 {
+    vec2 xsUv = UV;
+    vec2 xsUv2 = UV2;
     // culling (and the outline pass keeping only the hull's back faces, like unity's reversed outline triangles)
     int cullMode = XSCullMode;
 #ifndef XS_WIREFRAME
@@ -245,6 +248,17 @@ void fragment()
     // unity draws two edges of each triangle as lines, sqrt(2) pixels wide with antialiasing. they reach into the
     // neighboring triangle, so both sides draw their half here
     if (min(lineDistances.x, min(lineDistances.y, lineDistances.z)) > 1.4) discard;
+    // lines have no back side in unity
+    if (!FRONT_FACING) NORMAL = -NORMAL;
+    // the texture is sampled on the line itself, which often runs along edges in it. the offset is in pixels
+    vec3 b = wireframeBarycentric;
+    vec3 bx = dFdx(b);
+    vec3 by = dFdy(b);
+    int nearest = lineDistances.x < lineDistances.y ? (lineDistances.x < lineDistances.z ? 0 : 2) : (lineDistances.y < lineDistances.z ? 1 : 2);
+    vec2 gradient = vec2(bx[nearest], by[nearest]);
+    vec2 toLine = -b[nearest] * gradient / max(dot(gradient, gradient), 1e-12);
+    xsUv += dFdx(UV) * toLine.x + dFdy(UV) * toLine.y;
+    xsUv2 += dFdx(UV2) * toLine.x + dFdy(UV2) * toLine.y;
 #endif
 
     vec4 albedo = SampleTexture(MainTex, XSUV(_UVSetAlbedo) * _MainTex_ST.xy + _MainTex_ST.zw) * _Color;
@@ -358,14 +372,14 @@ void fragment()
 #endif
 #if defined(AlphaToMask) && !defined(Masked)
     // mix of dithering and alpha blend
-    alpha = albedo.a - (XSCalcDither(FRAGCOORD.xy) * (1.0 - albedo.a) * 0.15);
+    alpha = albedo.a - (XSCalcDither(vec2(FRAGCOORD.x, VIEWPORT_SIZE.y - FRAGCOORD.y)) * (1.0 - albedo.a) * 0.15);
 #endif
 #if defined(AlphaToMask) && defined(Masked)
     alpha = saturate(SampleTexture(CutoutMask, UV).r + _Cutoff);
     alpha = mix(1.0 - alpha, alpha, albedo.a);
 #endif
 #ifdef Dithered
-    float dither = XSCalcDither(FRAGCOORD.xy);
+    float dither = XSCalcDither(vec2(FRAGCOORD.x, VIEWPORT_SIZE.y - FRAGCOORD.y));
     if (_FadeDither > 0.5)
     {
         vec3 worldPos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
