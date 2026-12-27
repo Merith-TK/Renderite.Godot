@@ -91,6 +91,27 @@ public static class EnumHelpers
         XRPositionalTracker.TrackerHand.Max => throw new InvalidEnumArgumentException(),
         _ => throw new InvalidEnumArgumentException(),
     };
+    /// <summary>
+    /// Godot decides by shader uniform whether a texture is decoded from sRGB, unity by texture. The shaders use these flags to
+    /// correct the ones where that differs. Only formats that have an sRGB variant are ever decoded, in both
+    /// </summary>
+    public static TextureFlags Convert(TextureFormat format, ColorProfile profile)
+    {
+        switch (format)
+        {
+            case TextureFormat.RGB24:
+            case TextureFormat.RGBA32:
+            case TextureFormat.ARGB32:
+            case TextureFormat.BGRA32:
+            case TextureFormat.BC1:
+            case TextureFormat.BC2:
+            case TextureFormat.BC3:
+            case TextureFormat.BC7:
+                return profile == ColorProfile.Linear ? TextureFlags.ProfileLinear : TextureFlags.ProfileSRGB;
+            default:
+                return TextureFlags.ProfileNone;
+        }
+    }
     public static TextureFlags Convert(TextureFilterMode filter, TextureWrapMode wrapU, TextureWrapMode wrapV)
     {
         var result = (TextureFlags)0;
