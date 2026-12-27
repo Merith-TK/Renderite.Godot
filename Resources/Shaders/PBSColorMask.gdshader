@@ -6,6 +6,7 @@ shader_type spatial;
 #undef _MULTI_VALUES
 #endif
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 MapTexture2DZero(ColorMask)
 STData(ColorMask)
@@ -19,6 +20,7 @@ uniform vec4 _EmissionColor3 : source_color = vec4(0.0);
 
 void fragment()
 {
+    ApplyDepthOffset
     vec2 uv = PBSMainUV(UV);
     vec4 mask = SampleSTTexture(ColorMask, UV);
     float weight = clamp(1.0 / (mask.r + mask.g + mask.b + mask.a), 0.0, 1.0);

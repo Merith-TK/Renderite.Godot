@@ -9,6 +9,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 #if !defined(WORLD_SPACE) && !defined(LOCAL_SPACE)
 #define WORLD_SPACE
@@ -27,8 +28,6 @@ STData(FarTex)
 uniform vec4 _NearColor : source_color = vec4(1.0);
 uniform vec4 _FarColor : source_color = vec4(1.0);
 
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 varying vec3 position;
 
@@ -44,6 +43,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     float dist = distance(_Point.xyz, position) - _Distance;
     float l = clamp((dist / _Transition) + _Transition * 0.5, 0.0, 1.0);
 

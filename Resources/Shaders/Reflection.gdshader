@@ -10,6 +10,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteZTestMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 ColorTexture2DWhite(ReflectionTex)
 MapTexture2D(NormalMap)
@@ -19,11 +20,10 @@ uniform vec4 _Color : source_color = vec4(1.0);
 uniform float _Cutoff = 0.5;
 uniform float _Distort = 0.0;
 uniform float _stereoActiveEye = -1.0;
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 void fragment()
 {
+    ApplyDepthOffset
     // textures have V = 0 at the bottom
     vec2 uv = vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y);
 

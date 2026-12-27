@@ -8,6 +8,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteOverlay.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 ColorTexture2DWhite(BehindTex)
 STData(BehindTex)
@@ -18,11 +19,10 @@ uniform vec4 _BehindColor : source_color = vec4(0.5);
 uniform vec4 _FrontColor : source_color = vec4(1.0);
 uniform float _Cutoff = 0.5;
 uniform float _PolarPow = 1.0;
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 void fragment()
 {
+    ApplyDepthOffset
     // inputs for both sides are always sampled and then selected, so texture derivatives stay valid along the edge
     bool behind = OverlayIsBehind;
 

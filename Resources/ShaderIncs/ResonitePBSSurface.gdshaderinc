@@ -38,8 +38,6 @@ uniform float _Metallic = 0.0;
 uniform float _Glossiness = 0.5;
 #endif
 
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 struct PBSSurface
 {

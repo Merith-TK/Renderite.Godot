@@ -25,7 +25,8 @@ public partial class HeadOutputManager : Node3D
         Instance = this;
 
         _viewport = GetViewport();
-        _camera = new Camera3D();
+        const uint cullMask = TransformNode.DefaultMask | TransformNode.OverlayMask;
+        _camera = new Camera3D { CullMask = cullMask };
         AddChild(_camera);
 
         IsXR = XRServer.PrimaryInterface is not null;
@@ -35,7 +36,7 @@ public partial class HeadOutputManager : Node3D
             _xrOrigin = new XROrigin3D();
             AddChild(_xrOrigin);
 
-            _xrCamera = new XRCamera3D();
+            _xrCamera = new XRCamera3D { CullMask = cullMask };
             _xrOrigin.AddChild(_xrCamera);
 
             _controllers.Add(new XRController3D
@@ -77,6 +78,27 @@ public partial class HeadOutputManager : Node3D
             _viewport.UseXR = vrActive;
             _xrCamera.Current = vrActive;
             _camera.Current = !vrActive;
+        }
+    }
+
+    /// <summary>
+    /// Where the origin of the overlay layer (the dash in desktop mode) is in the world. Unity draws that layer with a second,
+    /// orthographic camera that is one unit high, on top of everything. Here it's put right in front of the only camera, scaled
+    /// so one unit fills the height of the screen. It's almost flat, so the perspective doesn't show
+    /// </summary>
+    public Transform3D OverlayTransform
+    {
+        get
+        {
+            const float depthScale = 0.001f;
+            var camera = _camera.GlobalTransform.Orthonormalized();
+            //as close as possible so nothing in the world is in front of it. farther from the origin coordinates are less exact,
+            //so it has to be larger there
+            var distance = Mathf.Max(_camera.Near * 1.05f, camera.Origin.Length() * 0.001f);
+            var height = 2f * distance * Mathf.Tan(Mathf.DegToRad(_camera.Fov) * 0.5f);
+            //the overlay is seen along +Z, and the camera looks along -Z
+            return camera * new Transform3D(new Basis(new Vector3(-height, 0, 0), new Vector3(0, height, 0),
+                new Vector3(0, 0, -distance * depthScale)), new Vector3(0, 0, -distance));
         }
     }
 

@@ -6,6 +6,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteZTestMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteStencil.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 
 ColorTexture2DWhite(MainTex)
@@ -17,8 +18,6 @@ STData(MaskTex)
 uniform vec4 _Tint : source_color = vec4(1.0);
 uniform vec4 _OverlayTint : source_color = vec4(1.0,1.0,1.0,0.5);
 uniform float _Cutoff = 0.98;
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 uniform vec4 _Rect = vec4(0,0,1,1);
 
 #ifdef OVERLAY
@@ -42,6 +41,7 @@ void vertex()
 
 void fragment() 
 {
+    ApplyDepthOffset
     DoRectClip(_Rect);
     
     vec4 color = SampleSTTexture(MainTex, UV);

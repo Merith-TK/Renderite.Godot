@@ -4,9 +4,11 @@ shader_type spatial;
 #define PBS_SPECULAR
 #include "res://Resources/ShaderIncs/ResoniteStencil.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 void fragment()
 {
+    ApplyDepthOffset
     PBSSurface s = PBSSampleSurface(PBSMainUV(UV), vec4(1.0));
     PBSApplySurface(s);
     ApplyColorMask

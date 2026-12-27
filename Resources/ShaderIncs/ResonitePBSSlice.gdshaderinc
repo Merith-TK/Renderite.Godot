@@ -15,6 +15,7 @@
 #define DEFAULT_CULL_MODE 0
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 ColorTexture2DWhite(DetailAlbedoMap)
 STData(DetailAlbedoMap)
@@ -41,6 +42,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     float minDistance = 60000.0;
     for (int i = 0; i < 8; i++)
     {

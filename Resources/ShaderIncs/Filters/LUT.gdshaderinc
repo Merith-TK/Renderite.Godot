@@ -1,5 +1,6 @@
 // Port of Filters/LUT.shader (and LUT_PerObject, see ResoniteFilter.gdshaderinc)
 #include "res://Resources/ShaderIncs/ResoniteFilter.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform sampler3D _LUT_Linear : filter_linear, repeat_disable;
 #ifdef LERP
@@ -14,6 +15,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     FilterClip
     vec4 c = GrabScreen(SCREEN_UV);
     // the LUT covers [0, 1], so HDR colors are scaled into range and back

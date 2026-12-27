@@ -5,6 +5,7 @@ render_mode unshaded;
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 varying vec3 checker;
 
@@ -30,6 +31,9 @@ void vertex()
 
 void fragment()
 {
+    // Offset 2,2 in unity, for every material
+    WriteDepthWithOffset(2.0, 2.0)
+
     vec3 c = fract(checker);
     float a = 0.0;
     float b = 0.05;

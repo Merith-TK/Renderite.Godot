@@ -14,6 +14,7 @@
 #define PBS_WRITES_NORMAL
 #define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 ColorTexture2DWhite(MainTex)
 STData(MainTex)
@@ -35,8 +36,6 @@ uniform float _Metallic = 0.0;
 uniform float _Glossiness = 0.5;
 #endif
 
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 #ifdef _OBJECTSPACE
 varying vec3 triplanarObjectPosition;
@@ -56,6 +55,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     // godot flips NORMAL on back faces, undo that to get unity's interpolated vertex normal
     vec3 viewNormal = FRONT_FACING ? NORMAL : -NORMAL;
 

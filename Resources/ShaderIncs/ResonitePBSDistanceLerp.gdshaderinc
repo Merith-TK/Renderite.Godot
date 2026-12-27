@@ -22,6 +22,7 @@
 #define DEFAULT_CULL_MODE 0
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform vec4 _DistanceGridSize = vec4(0.0);
 uniform vec4 _DistanceGridOffset = vec4(0.0);
@@ -86,6 +87,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     PBSSurface s = PBSSampleSurface(PBSMainUV(UV), vec4(1.0));
     s.emission += distanceEmission;
     PBSApplySurface(s);

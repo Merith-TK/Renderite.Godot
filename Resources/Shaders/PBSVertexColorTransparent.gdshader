@@ -8,9 +8,11 @@ render_mode depth_draw_opaque;
 #endif
 #define PBS_TRANSPARENT
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 void fragment()
 {
+    ApplyDepthOffset
     PBSSurface s = PBSSampleSurface(PBSMainUV(UV), COLOR);
     PBSAlphaClip(s.color.a);
     PBSApplySurface(s);

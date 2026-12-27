@@ -8,6 +8,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteText.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 void vertex()
 {
@@ -16,6 +17,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     float clipValue;
     vec4 c = TextColor(UV, COLOR, clipValue);
     clip(clipValue);

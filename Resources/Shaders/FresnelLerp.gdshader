@@ -9,6 +9,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 MapTexture2DZero(LerpTex)
 STData(LerpTex)
@@ -34,11 +35,10 @@ uniform vec4 _NearColor0 : source_color = vec4(1.0);
 uniform vec4 _FarColor1 : source_color = vec4(0.2, 0.2, 0.2, 1.0);
 uniform vec4 _NearColor1 : source_color = vec4(0.8);
 uniform float _LerpPolarPow = 1.0;
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 void fragment()
 {
+    ApplyDepthOffset
     #if defined(_LERPTEX)
     float l = SampleSTTexture(LerpTex, UV).r;
     #ifdef _MULTI_VALUES

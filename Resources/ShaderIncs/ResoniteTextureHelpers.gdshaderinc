@@ -20,6 +20,9 @@ const int TFFilterAnisotropic = 2 << 4;
 const int TFProfileLinear = 1 << 6;
 const int TFProfileSRGB = 2 << 6;
 
+// render textures are upside down
+const int TFFlipV = 1 << 8;
+
 float PingPong(float value)
 {
     return abs(mod(value + 1.0, 2.0) - 1.0);
@@ -70,6 +73,8 @@ vec2 WrapCoordinates(vec2 uv, int flags, ivec2 size)
 
     if (uWrap != TFUWrapRepeat) x = clamp(x, edge.x, 1.0 - edge.x);
     if (vWrap != TFVWrapRepeat) y = clamp(y, edge.y, 1.0 - edge.y);
+
+    if ((flags & TFFlipV) != 0) y = 1.0 - y;
 
     return vec2(x, y);
 }

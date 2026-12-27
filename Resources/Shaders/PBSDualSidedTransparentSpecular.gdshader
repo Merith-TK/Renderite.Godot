@@ -7,11 +7,13 @@ render_mode cull_disabled, depth_draw_opaque;
 #define PBS_SPECULAR
 #define PBS_TRANSPARENT
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform float _FrontPass = 1.0;
 
 void fragment()
 {
+    ApplyDepthOffset
     if (FRONT_FACING != (_FrontPass > 0.5)) { discard; }
 
     PBSSurface s = PBSSampleSurface(PBSMainUV(UV), COLOR);

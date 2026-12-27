@@ -7,6 +7,7 @@
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 MapTexture2DOne(LerpTex)
 STData(LerpTex)
@@ -44,11 +45,10 @@ uniform float _Glossiness = 0.5;
 uniform float _Glossiness1 = 0.5;
 #endif
 
-uniform float _OffsetFactor = 0.0;
-uniform float _OffsetUnits = 0.0;
 
 void fragment()
 {
+    ApplyDepthOffset
     #ifdef _LERPTEX
     float l = SampleSTTexture(LerpTex, UV).r;
     #ifdef _MULTI_VALUES

@@ -58,6 +58,9 @@ public enum ShaderVariant
 
     //ColorMask 0, used by stencil writers that shouldn't be visible
     ColorMaskNone       = 0b00000000_00100000_00000000_00000000,
+
+    //the material has an _OffsetFactor or _OffsetUnits, see ResoniteDepthOffset.gdshaderinc
+    DepthOffset         = 0b00000000_01000000_00000000_00000000,
 }
 
 public static class ShaderVariantBits
@@ -234,6 +237,8 @@ public class ShaderInstance
                 }
 
                 if ((variant & ShaderVariant.ColorMaskNone) != 0) code.Append("#define COLOR_MASK_NONE\n");
+
+                if ((variant & ShaderVariant.DepthOffset) != 0) code.Append("#define DEPTH_OFFSET\n");
 
                 code.Append(BaseShader);
                 value.Shader.Code = code.ToString();

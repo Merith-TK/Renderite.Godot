@@ -7,6 +7,7 @@
 #define DEFAULT_CULL_MODE 0
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform sampler2D _IntersectSceneDepth : hint_depth_texture, filter_nearest;
 
@@ -19,6 +20,7 @@ uniform float _EndTransitionEnd = 0.1;
 
 void fragment()
 {
+    ApplyDepthOffset
     float sceneZ = SceneLinearDepth(_IntersectSceneDepth);
     float partZ = FragmentDepth;
     float diff = sceneZ - partZ;

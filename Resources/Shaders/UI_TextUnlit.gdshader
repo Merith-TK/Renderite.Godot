@@ -10,6 +10,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteStencil.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteText.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform vec4 _OverlayTint : source_color = vec4(1.0, 1.0, 1.0, 0.5);
 uniform vec4 _Rect = vec4(0.0, 0.0, 1.0, 1.0);
@@ -28,6 +29,7 @@ void vertex()
 
 void fragment()
 {
+    ApplyDepthOffset
     DoRectClip(_Rect);
 
     float clipValue;

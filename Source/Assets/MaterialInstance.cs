@@ -225,6 +225,18 @@ public class MaterialInstance
         ChangeBaseShader(variant, ShaderVariant.StencilMask);
     }
 
+    /// <summary>
+    /// _OffsetFactor and _OffsetUnits, null leaves a value as it is
+    /// </summary>
+    public void UpdateDepthOffset(float? factor, float? units)
+    {
+        _offsetFactor = factor ?? _offsetFactor;
+        _offsetUnits = units ?? _offsetUnits;
+        ChangeBaseShader(_offsetFactor != 0 || _offsetUnits != 0 ? ShaderVariant.DepthOffset : 0, ShaderVariant.DepthOffset);
+    }
+    private float _offsetFactor;
+    private float _offsetUnits;
+
     public void SetValue(StringName name, Variant value) => SetParam(name, value);
 
     /// <summary>

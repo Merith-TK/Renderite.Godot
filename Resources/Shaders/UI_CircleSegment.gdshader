@@ -10,6 +10,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteStencil.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 
 uniform vec4 _FillTint : source_color = vec4(1.0);
 uniform vec4 _OutlineTint : source_color = vec4(1.0);
@@ -64,6 +65,7 @@ float compute_strength(float angleDist, float radiusDist, float cornerRadius)
 
 void fragment()
 {
+    ApplyDepthOffset
     DoRectClip(_Rect);
 
     float angleLength = angleData.y;
