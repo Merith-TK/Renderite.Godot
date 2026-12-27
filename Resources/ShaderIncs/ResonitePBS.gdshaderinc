@@ -21,7 +21,7 @@
 #ifdef PBS_TRANSPARENT
 render_mode blend_premul_alpha;
 #define PBSApplyAlpha(a) \
-    ALBEDO *= mix(a, 1.0, METALLIC); \
+    ALBEDO = max(ALBEDO - pbsAmbientDiffuse * (1.0 - (a)), vec3(0.0)); \
     pbsDiffuseColor *= a; \
     ALPHA = mix(a, 1.0, pbsReflectivity)
 #else
@@ -82,6 +82,7 @@ struct PBSLighting
     float specular;
     vec3 specularColor;
     vec3 diffuseColor; // already reduced by the reflectivity
+    vec3 ambientDiffuse; // the part of the final albedo that comes from diffuseColor
     float reflectivity; // unity's 1 - oneMinusReflectivity
 };
 
@@ -121,41 +122,62 @@ varying vec3 pbsSpecularColor;
 varying vec3 pbsDiffuseColor;
 varying float pbsReflectivity;
 
-// Reflections of the environment get much stronger at grazing angles in unity (FresnelLerp towards grazingTerm) than in
-// godot. This returns the SPECULAR that makes godot's result the same as unity's.
-// godot: f0 * scale + bias, using the approximation from https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile
-float PBSEnvironmentSpecular(PBSLighting l, float nv, float occlusion)
+// the part of ALBEDO that comes from the diffuse color, for PBSApplyAlpha
+varying vec3 pbsAmbientDiffuse;
+
+// Finds the ALBEDO, METALLIC and SPECULAR that make godot's ambient light the same as unity's (direct light doesn't use
+// them, see light()). Two things are different:
+// - reflections of the environment get much stronger at grazing angles in unity (FresnelLerp towards grazingTerm), and
+//   occlusion applies to them too. godot: (f0 * scale + bias) * horizon, using the approximation from
+//   https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile
+// - unity's diffuse and specular colors are independent. metallic and SPECULAR are picked to get the right amount of
+//   reflection, and ALBEDO so that the sum of diffuse light and reflections has the right color
+// ndv: dot(normal, view), negative on back faces that keep their normal and on steep bumps
+void PBSResolveAmbient(inout PBSLighting l, float ndv, float occlusion)
 {
+    const vec3 average = vec3(1.0 / 3.0);
     float smoothness = 1.0 - l.roughness;
-    float f0 = dot(l.specularColor, vec3(1.0 / 3.0));
     float grazing = clamp(smoothness + l.reflectivity, 0.0, 1.0);
     float a = l.roughness * l.roughness;
-    float target = mix(f0, grazing, pow(1.0 - nv, 5.0)) / (a * a + 1.0) * occlusion;
+    // unity uses abs(ndv), godot clamps it to 0 and fades reflections that go below the surface
+    vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - min(abs(ndv), 1.0), 5.0)) / (a * a + 1.0) * occlusion;
 
     vec4 r = l.roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
-    float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+    float a004 = min(r.x * r.x, exp2(-9.28 * max(ndv, 0.0))) * r.x + r.y;
     vec2 scaleBias = vec2(-1.04, 1.04) * a004 + r.zw;
+    float horizon = min(1.0 + mix(ndv, 1.0, a), 1.0);
+    scaleBias *= horizon * horizon;
 
-    // the part metallic already provides stays, the rest has to come from the dielectric part
-    float wanted = max((target - scaleBias.y) / scaleBias.x, 0.0);
-    float dielectric = (wanted - dot(l.albedo, vec3(1.0 / 3.0)) * l.metallic) / (1.0 - l.metallic);
-    return sqrt(max(dielectric, 0.0) / 0.16);
-}
+    float wanted = (dot(reflection, average) - scaleBias.y) / max(scaleBias.x, 1e-3);
+    float dielectric = 0.0;
+    if (wanted <= 0.0)
+    {
+        // godot's reflection would be too strong even without any f0, so it's turned off and becomes part of the diffuse light
+        l.metallic = 0.0;
+        scaleBias = vec2(0.0);
+    }
+    else
+    {
+        // the part metallic provides, reduced if that's already too much (keeping the diffuse part the same)
+        float metallicPart = dot(l.albedo, average) * l.metallic;
+        if (metallicPart > wanted)
+        {
+            float ratio = l.metallic / (1.0 - l.metallic) * wanted / metallicPart;
+            l.metallic = ratio / (1.0 + ratio);
+        }
+        else dielectric = wanted - metallicPart;
+    }
+    l.specular = sqrt(dielectric / (1.0 - l.metallic) / 0.16);
 
-// Unity also applies occlusion to reflections. The metallic part of those gets weaker by lowering metallic, with an albedo
-// that keeps the diffuse part the same
-void PBSOccludeMetallic(inout PBSLighting l, float occlusion)
-{
-    float diffusePart = 1.0 - l.metallic;
-    float ratio = l.metallic / diffusePart * occlusion;
-    l.metallic = ratio / (1.0 + ratio);
-    l.albedo *= diffusePart / (1.0 - l.metallic);
+    float scale = max((1.0 - l.metallic) * occlusion + l.metallic * scaleBias.x, 1e-3);
+    l.ambientDiffuse = l.diffuseColor * occlusion / scale;
+    l.albedo = max(l.ambientDiffuse + (reflection - dielectric * scaleBias.x - scaleBias.y) / scale, vec3(0.0));
 }
 
 // PBS_LIT: the shader is lit like unity's Standard, and sets its surface with PBSApplyLighting
 #ifdef PBS_LIT
 // unity's BRDF1 with the actual diffuse and specular colors: metallic can't express a specular color that's tinted
-// differently from the diffuse color, and SPECULAR is only meant for the environment (see above)
+// differently from the diffuse color, and SPECULAR is only meant for the environment (see PBSResolveAmbient)
 void light()
 {
     vec3 halfway = normalize(VIEW + LIGHT);
@@ -198,10 +220,10 @@ void light()
 
 #define PBSApplyLighting(l) \
     l.metallic = min(l.metallic, 0.99); \
-    PBSOccludeMetallic(l, PBSFinalOcclusion); \
+    PBSResolveAmbient(l, dot(PBSFinalNormal, VIEW), PBSFinalOcclusion); \
     pbsSpecularColor = l.specularColor; pbsDiffuseColor = l.diffuseColor; pbsReflectivity = l.reflectivity; \
-    ALBEDO = l.albedo; METALLIC = l.metallic; ROUGHNESS = l.roughness; \
-    SPECULAR = PBSEnvironmentSpecular(l, min(abs(dot(PBSFinalNormal, VIEW)), 1.0), PBSFinalOcclusion)
+    pbsAmbientDiffuse = l.ambientDiffuse; \
+    ALBEDO = l.albedo; METALLIC = l.metallic; ROUGHNESS = l.roughness; SPECULAR = l.specular
 
 // godot flips the normals of back faces, unity only does if the shader asks for it. use this for unity shaders that don't
 #define PBSKeepBackFaceNormal if (!FRONT_FACING) { NORMAL = -NORMAL; }
