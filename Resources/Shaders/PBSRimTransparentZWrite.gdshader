@@ -1,0 +1,18 @@
+shader_type spatial;
+render_mode depth_draw_always;
+
+// Port of PBSRimTransparentZWrite.shader
+// unity draws a depth only pass (ColorMask 0) first, godot's closest equivalent is writing depth in the transparent pass
+#include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
+
+uniform vec4 _RimColor = vec4(1.0, 0.0, 0.0, 1.0);
+uniform float _RimPower = 3.0;
+
+void fragment()
+{
+    PBSSurface s = PBSSampleSurface(PBSMainUV(UV), vec4(1.0));
+    float rim = PBSRimFactor(TangentToViewNormal(s.normal), VIEW);
+    s.emission += _RimColor.rgb * pow(max(rim, 1e-4), _RimPower);
+    PBSApplySurface(s);
+    ALPHA = s.color.a;
+}

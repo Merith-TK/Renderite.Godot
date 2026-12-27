@@ -217,6 +217,54 @@ vec3 BlendNormals(vec3 n1, vec3 n2)
     return normalize(vec3(n1.xy + n2.xy, n1.z*n2.z));
 }
 
+vec4 _SampleTextureLod(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 uv, int flags, float lod)
+{
+    vec2 wrapped = WrapCoordinates(uv, flags);
+    int filter = flags & TFFilter;
+    if (filter == TFFilterLinear)
+    {
+        return textureLod(linear, wrapped, lod);
+    }
+    if (filter == TFFilterNearest)
+    {
+        return textureLod(nearest, wrapped, lod);
+    }
+    return textureLod(anisotropic, wrapped, lod);
+}
+
+vec4 _SampleTextureGrad(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 uv, int flags, vec2 ddx, vec2 ddy)
+{
+    vec2 wrapped = WrapCoordinates(uv, flags);
+    int filter = flags & TFFilter;
+    if (filter == TFFilterLinear)
+    {
+        return textureGrad(linear, wrapped, ddx, ddy);
+    }
+    if (filter == TFFilterNearest)
+    {
+        return textureGrad(nearest, wrapped, ddx, ddy);
+    }
+    return textureGrad(anisotropic, wrapped, ddx, ddy);
+}
+
+// unity's SampleTex2Dpolar: applies the ST and picks the smaller derivatives on either side of the angle wrap,
+// so the seam where the angle wraps around doesn't drop to the smallest mip. fragment() only
+vec4 _SamplePolarTexture(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 polarUv, int flags, vec4 st)
+{
+    polarUv = polarUv * st.xy + st.zw;
+    vec2 coord1 = vec2(fmod((abs(polarUv.x) + 0.5), 1.0), polarUv.y); // fmod is a macro, keep the parentheses
+    vec2 ddx0 = dFdx(polarUv);
+    vec2 ddy0 = dFdy(polarUv);
+    vec2 ddx1 = dFdx(coord1);
+    vec2 ddy1 = dFdy(coord1);
+    if (length(ddx1) + length(ddy1) < length(ddx0) + length(ddy0))
+    {
+        ddx0 = ddx1;
+        ddy0 = ddy1;
+    }
+    return _SampleTextureGrad(nearest, anisotropic, linear, polarUv, flags, ddx0, ddy0);
+}
+
 #define STData(T) \
 uniform vec4 _##T##_ST = vec4(1.0,1.0,0.0,0.0);
 
@@ -255,6 +303,14 @@ uniform sampler2D _##T##_Linear : filter_linear, repeat_enable; \
 uniform sampler2D _##T##_Anisotropic : filter_linear_mipmap_anisotropic, repeat_enable; \
 uniform int _##T##_Flags;
 
+// normal map that defaults to a flat normal when unbound (unity's "bump"), for shaders that always sample it
+#define NormalTexture2D(T) \
+\
+uniform sampler2D _##T##_Nearest : hint_normal, filter_nearest, repeat_enable; \
+uniform sampler2D _##T##_Linear : hint_normal, filter_linear, repeat_enable; \
+uniform sampler2D _##T##_Anisotropic : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable; \
+uniform int _##T##_Flags;
+
 #define MapTexture2DOne(T) \
 \
 uniform sampler2D _##T##_Nearest : filter_nearest, repeat_enable, hint_default_white; \
@@ -272,3 +328,7 @@ uniform int _##T##_Flags;
 #define SampleSTTexture(T, uv) _SampleSTTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags, _##T##_ST)
 #define SampleSTTextureData(T, data, uv) _SampleSTTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags, _##data##_ST)
 #define SampleTexture(T, uv) _SampleTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags)
+// samples an explicit mip level (unity tex2Dlod), for vertex shaders and UVs with discontinuities
+#define SampleTextureLod(T, uv, lod) _SampleTextureLod(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv, _##T##_Flags, lod)
+// polar uv from PolarUV(), with the texture's ST applied (unity SampleTex2Dpolar)
+#define SamplePolarSTTexture(T, polarUv) _SamplePolarTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, polarUv, _##T##_Flags, _##T##_ST)

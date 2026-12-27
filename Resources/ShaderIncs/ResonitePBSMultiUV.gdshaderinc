@@ -1,0 +1,123 @@
+// Shared implementation of PBSMultiUV and PBSMultiUVSpecular. Define PBS_SPECULAR before including.
+//
+// Every texture can pick which UV channel it uses (_AlbedoUV, _NormalUV, ... 0 to 3).
+// MeshAsset currently only uploads UV0 and UV1 (as godot's UV and UV2), so channels 2 and 3 read as (0, 0).
+
+#include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
+
+ColorTexture2DWhite(MainTex)
+STData(MainTex)
+ColorTexture2DWhite(SecondaryAlbedo)
+STData(SecondaryAlbedo)
+MapTexture2D(NormalMap)
+STData(NormalMap)
+ColorTexture2DBlack(EmissionMap)
+STData(EmissionMap)
+ColorTexture2DBlack(SecondaryEmissionMap)
+STData(SecondaryEmissionMap)
+MapTexture2DOne(OcclusionMap)
+STData(OcclusionMap)
+
+uniform vec4 _Color = vec4(1.0);
+uniform float _NormalScale = 1.0;
+uniform vec4 _EmissionColor = vec4(0.0);
+uniform vec4 _SecondaryEmissionColor = vec4(0.0);
+uniform float _AlphaClip = 0.5;
+
+uniform float _AlbedoUV = 0.0;
+uniform float _SecondaryAlbedoUV = 0.0;
+uniform float _EmissionUV = 0.0;
+uniform float _SecondaryEmissionUV = 0.0;
+uniform float _NormalUV = 0.0;
+uniform float _OcclusionUV = 0.0;
+
+#ifdef PBS_SPECULAR
+ColorTexture2DWhite(SpecularMap)
+STData(SpecularMap)
+uniform vec4 _SpecularColor = vec4(1.0, 1.0, 1.0, 0.5);
+uniform float _SpecularUV = 0.0;
+#else
+MapTexture2DZero(MetallicMap)
+STData(MetallicMap)
+uniform float _Metallic = 0.0;
+uniform float _Glossiness = 0.5;
+uniform float _MetallicUV = 0.0;
+#endif
+
+uniform float _OffsetFactor = 0.0;
+uniform float _OffsetUnits = 0.0;
+
+varying vec4 albedoCoord;
+varying vec4 emissionCoord;
+varying vec4 normalOcclusionCoord;
+varying vec2 surfaceCoord;
+
+vec2 GetUV(vec2 uv0, vec2 uv1, float index)
+{
+    if (index < 1.0) return uv0;
+    if (index < 2.0) return uv1;
+    return vec2(0.0);
+}
+
+void vertex()
+{
+    albedoCoord.xy = TransformTex(GetUV(UV, UV2, _AlbedoUV), _MainTex_ST);
+    albedoCoord.zw = TransformTex(GetUV(UV, UV2, _SecondaryAlbedoUV), _SecondaryAlbedo_ST);
+    emissionCoord.xy = TransformTex(GetUV(UV, UV2, _EmissionUV), _EmissionMap_ST);
+    emissionCoord.zw = TransformTex(GetUV(UV, UV2, _SecondaryEmissionUV), _SecondaryEmissionMap_ST);
+    normalOcclusionCoord.xy = TransformTex(GetUV(UV, UV2, _NormalUV), _NormalMap_ST);
+    normalOcclusionCoord.zw = TransformTex(GetUV(UV, UV2, _OcclusionUV), _OcclusionMap_ST);
+    #ifdef PBS_SPECULAR
+    surfaceCoord = TransformTex(GetUV(UV, UV2, _SpecularUV), _SpecularMap_ST);
+    #else
+    surfaceCoord = TransformTex(GetUV(UV, UV2, _MetallicUV), _MetallicMap_ST);
+    #endif
+}
+
+void fragment()
+{
+    vec4 c = SampleTexture(MainTex, albedoCoord.xy) * _Color;
+    #ifdef _DUAL_ALBEDO
+    c *= SampleTexture(SecondaryAlbedo, albedoCoord.zw);
+    #endif
+
+    #ifdef _ALPHACLIP
+    if (c.a < _AlphaClip) { discard; }
+    #endif
+
+    #ifdef _NORMALMAP
+    SetNormalMap(UnpackScaleNormal(SampleTexture(NormalMap, normalOcclusionCoord.xy), _NormalScale));
+    #endif
+
+    #ifdef _OCCLUSION
+    AO = SampleTexture(OcclusionMap, normalOcclusionCoord.zw).r;
+    #endif
+
+    #ifdef PBS_SPECULAR
+        #ifdef _SPECULARMAP
+        vec4 surface = SampleTexture(SpecularMap, surfaceCoord);
+        #else
+        vec4 surface = _SpecularColor;
+        #endif
+    #else
+        #ifdef _METALLICMAP
+        vec4 m = SampleTexture(MetallicMap, surfaceCoord);
+        vec4 surface = vec4(m.r, 0.0, 0.0, m.a);
+        #else
+        vec4 surface = vec4(_Metallic, 0.0, 0.0, _Glossiness);
+        #endif
+    #endif
+
+    vec3 emission = _EmissionColor.rgb;
+    #ifdef _EMISSIONTEX
+    emission *= SampleTexture(EmissionMap, emissionCoord.xy).rgb;
+    #endif
+    #ifdef _DUAL_EMISSIONTEX
+    emission += SampleTexture(SecondaryEmissionMap, emissionCoord.zw).rgb * _SecondaryEmissionColor.rgb;
+    #endif
+    EMISSION = emission;
+
+    PBSLighting lighting = PBSResolveLighting(c.rgb, surface);
+    PBSApplyLighting(lighting);
+}

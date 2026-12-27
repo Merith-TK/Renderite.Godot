@@ -24,11 +24,57 @@ float _SceneLinearDepth(float depthSample, vec2 screenUv, mat4 invProjectionMatr
     return -view.z;
 }
 
+// unity's vertex attributes that godot doesn't have, usable in vertex() only (see MeshAsset's custom channel layout)
+#define UnityUV2 CUSTOM0.xy
+#define UnityUV3 CUSTOM1.xy
+// unity's normal and tangent as raw data, in unity space (text keeps dilate/outline in the normal, billboards their
+// size/rotation, UI_CircleSegment its border color in the tangent). godot stores normals and tangents octahedral
+// compressed (normalized, tangents keep only a sign), so MeshAsset keeps uncompressed copies in CUSTOM2 (tangent) and
+// CUSTOM3.xyz (normal) for meshes that need them, with CUSTOM3.w saying which are there (1 = normal, 2 = tangent).
+// otherwise the compressed ones are exact, so they're used instead
+#define _UnityRawFlags int(CUSTOM3.w + 0.5)
+#define UnityRawNormal ((_UnityRawFlags & 1) != 0 ? CUSTOM3.xyz : NORMAL * vec3(-1.0, 1.0, 1.0))
+#define UnityRawTangent ((_UnityRawFlags & 2) != 0 ? CUSTOM2 : vec4(TANGENT, sign(dot(BINORMAL, cross(NORMAL, TANGENT)))))
+
 #define SceneLinearDepth(depth) _SceneLinearDepth(texture(depth, SCREEN_UV).x, SCREEN_UV, INV_PROJECTION_MATRIX, VERTEX)
 #define FragmentDepth (-VERTEX.z)
 
+float _ConvertSRGBToLinear(float v)
+{
+    return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
+}
+
+// unity's ConvertFloatProfileToLinear. profile: 0 = linear, 1 = sRGB, 2 = HDR sRGB
+float ConvertFloatProfileToLinear(float v, int profile)
+{
+    if (profile == 0) return v;
+    if (v < 1.0 && v > -1.0) return _ConvertSRGBToLinear(v);
+    return profile == 2 ? pow(v, 1.0 / 1.5) : v;
+}
+
+// unity's ApplyVertexColor, converts vertex colors according to the _VERTEX_*_COLOR keywords
+vec4 ApplyVertexColor(vec4 c)
+{
+    #if defined(_VERTEX_LINEAR_COLOR) || defined(_VERTEX_SRGB_COLOR) || defined(_VERTEX_HDRSRGB_COLOR) || defined(_VERTEX_HDRSRGBALPHA_COLOR)
+    #if defined(_VERTEX_LINEAR_COLOR)
+    int profile = 0;
+    #elif defined(_VERTEX_SRGB_COLOR)
+    int profile = 1;
+    #else
+    int profile = 2;
+    #endif
+    vec4 result = vec4(ConvertFloatProfileToLinear(c.r, profile), ConvertFloatProfileToLinear(c.g, profile), ConvertFloatProfileToLinear(c.b, profile), c.a);
+    #ifdef _VERTEX_HDRSRGBALPHA_COLOR
+    result.a = pow(c.a, 1.0 / 2.2);
+    #endif
+    return result;
+    #else
+    return c;
+    #endif
+}
+
 #ifdef _VERTEXCOLORS
-#define EVR_APPLY_VERTEX_COLORS_FRAG(c) c *= COLOR;
+#define EVR_APPLY_VERTEX_COLORS_FRAG(c) c *= ApplyVertexColor(COLOR);
 #else
 #define EVR_APPLY_VERTEX_COLORS_FRAG(c) // no-op
 #endif

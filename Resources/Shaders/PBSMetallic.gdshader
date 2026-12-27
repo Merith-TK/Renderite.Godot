@@ -49,7 +49,7 @@ void fragment()
     #if defined(_DETAIL_MULX2)
     normals = BlendNormals(normals, UnpackScaleNormal(SampleSTTextureData(DetailNormalMap, DetailAlbedoMap, uv), _DetailNormalMapScale));
     #endif
-    NORMAL_MAP = normals;
+    NORMAL_MAP = normals * 0.5 + 0.5; // godot expects a [0,1] encoded normal
     #endif
     
     #ifdef _METALLICGLOSSMAP

@@ -5,6 +5,7 @@ render_mode unshaded;
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteZTestMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteStencil.gdshaderinc"
 
 
 ColorTexture2DWhite(MainTex)
@@ -35,7 +36,7 @@ void vertex()
     StartRectClip
     
     #ifdef TEXTURE_LERPCOLOR
-    LerpColor = TANGENT;
+    LerpColor = UnityRawTangent.xyz;
     #endif
 }
 
@@ -87,4 +88,5 @@ void fragment()
     
     ALBEDO = color.rgb;
     SetAlpha(color.a);
+    ApplyColorMask
 }
