@@ -3,6 +3,7 @@
   python tools/qa.py godot                 Renderite.Godot, also writes the draw list and measures flicker
   python tools/qa.py unity                 the default renderer through Steam, for reference pictures
   python tools/qa.py godot --world <url>   opens a world first (resrec:///...)
+  python tools/qa.py godot --click 900,840 clicks there in the open dash and takes more pictures, can be repeated
 
 Results go to .qa/<time>-<renderer>/. The arguments for the game come from "Customize Run Instances" (main_run_args in
 project.godot), so --resonitepath only has to be set there. See QaMode.cs for the renderer's side.
@@ -160,6 +161,14 @@ def run_godot(options):
         game.send(f"shot dash {options.frames}")
         say(f"{game.send('draws dash')} surfaces in the draw list")
         report["flicker"] = flicker(folder, "dash", options.frames)
+        for i, position in enumerate(options.click):
+            game.send("mouse " + position.replace(",", " "))
+            time.sleep(0.5)  # the host has to notice what's under the cursor first
+            game.send("click")
+            time.sleep(2)
+            game.settle(3, 30)
+            game.send(f"shot click{i + 1} {options.frames}")
+            report[f"flickerAfterClick{i + 1}"] = flicker(folder, f"click{i + 1}", options.frames)
     finally:
         report["closedNormally"] = game.close()
         report["resoniteFailures"] = game.host_failures()
@@ -284,6 +293,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("renderer", choices=["godot", "unity"])
     parser.add_argument("--world", help="address of a world to open")
+    parser.add_argument("--click", action="append", default=[], metavar="X,Y", help="position in the 1600x900 window, godot only")
     parser.add_argument("--frames", type=int, default=12, help="consecutive pictures for the flicker check")
     parser.add_argument("--timeout", type=int, default=90, help="seconds to wait for loading")
     options = parser.parse_args()

@@ -84,6 +84,8 @@ public partial class InputManager : Node
         }
     }
 
+    private static bool IsPressed(MouseButton button) => QaMode.Enabled ? QaMode.HeldButton == button : Input.IsMouseButtonPressed(button);
+
     public InputState GetInputState()
     {
         var mouseScreenPosition = QaMode.Enabled ? QaMode.MousePosition : GetViewport().GetMousePosition() * GetViewport().GetScreenTransform();
@@ -105,11 +107,11 @@ public partial class InputManager : Node
         _inputState.mouse.windowPosition = mouseScreenPosition.ToRenderite();
         _inputState.mouse.scrollWheelDelta =
             new RenderVector2(0.0f, _scrollDelta * 15.0f); // arbitrary factor, it just felt WAY too slow
-        _inputState.mouse.leftButtonState = Input.IsMouseButtonPressed(MouseButton.Left);
-        _inputState.mouse.rightButtonState = Input.IsMouseButtonPressed(MouseButton.Right);
-        _inputState.mouse.middleButtonState = Input.IsMouseButtonPressed(MouseButton.Middle);
-        _inputState.mouse.button4State = Input.IsMouseButtonPressed(MouseButton.Xbutton1);
-        _inputState.mouse.button5State = Input.IsMouseButtonPressed(MouseButton.Xbutton2);
+        _inputState.mouse.leftButtonState = IsPressed(MouseButton.Left);
+        _inputState.mouse.rightButtonState = IsPressed(MouseButton.Right);
+        _inputState.mouse.middleButtonState = IsPressed(MouseButton.Middle);
+        _inputState.mouse.button4State = IsPressed(MouseButton.Xbutton1);
+        _inputState.mouse.button5State = IsPressed(MouseButton.Xbutton2);
         _inputState.vr = HeadOutputManager.Instance.GetVRInputState();
 
         _typeDelta.Clear();

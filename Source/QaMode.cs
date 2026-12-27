@@ -28,6 +28,7 @@ public partial class QaMode : Node
 
     public static bool Enabled { get; private set; }
     public static Vector2 MousePosition { get; private set; }
+    public static MouseButton HeldButton { get; private set; }
 
     /// <summary>
     /// Number of shader and texture uploads, which stops growing when loading is done. Counted off the main thread
@@ -110,6 +111,11 @@ public partial class QaMode : Node
             case "mouse":
                 MousePosition = new Vector2(command[1].ToFloat(), command[2].ToFloat());
                 return "";
+            case "click":
+                HeldButton = Enum.Parse<MouseButton>(command.ElementAtOrDefault(1) ?? "Left", true);
+                await WaitForHost();
+                HeldButton = MouseButton.None;
+                return "";
             case "look":
                 Input.ParseInputEvent(new InputEventMouseMotion { Device = Device, Relative = new Vector2(command[1].ToFloat(), command[2].ToFloat()) });
                 return "";
@@ -128,9 +134,16 @@ public partial class QaMode : Node
     private async Task PressKey(Key key)
     {
         Input.ParseInputEvent(new InputEventKey { Device = Device, Keycode = key, PhysicalKeycode = key, Pressed = true });
-        //long enough for the host to see it, it runs at its own pace
-        for (var i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await WaitForHost();
         Input.ParseInputEvent(new InputEventKey { Device = Device, Keycode = key, PhysicalKeycode = key, Pressed = false });
+    }
+
+    /// <summary>
+    /// Waits long enough for the host to see an input, it runs at its own pace
+    /// </summary>
+    private async Task WaitForHost()
+    {
+        for (var i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
     /// <summary>
