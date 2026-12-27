@@ -51,6 +51,11 @@ public class TextureEntry
 
     public bool Instantiated;
 
+    public int Uploads;
+    /// <summary>
+    /// Uploads with less data than the full size level needs
+    /// </summary>
+    public int IncompleteUploads;
 }
 public class TextureManager
 {
@@ -128,6 +133,7 @@ public class TextureManager
         var size = ImageHelpers.GetDstImageSize(entry.Width, entry.Height, entry.Format.ToGodotAll(), out _, 0);
         var slice = SharedMemoryAccessor.Instance.AccessSlice(command.data);
         Image image;
+        entry.Uploads++;
         if (slice.RawData.Length >= size)
         {
             var data = slice.RawData[..size];
@@ -136,6 +142,7 @@ public class TextureManager
         }
         else
         {
+            entry.IncompleteUploads++;
             //TODO: figure out why invalid data is being sent
             //is frooxengine sending smaller mipmaps?
             //GD.Print($"Format: {entry.Format} Size: {entry.Width}x{entry.Height} Expected: {size} Actual: {slice.RawData.Length}");

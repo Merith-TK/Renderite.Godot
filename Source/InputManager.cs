@@ -42,6 +42,7 @@ public partial class InputManager : Node
 
     public override void _Input(InputEvent @event)
     {
+        if (QaMode.Enabled && @event.Device != QaMode.Device) return;
         switch (@event)
         {
             case InputEventKey { Pressed: true } keyDown:
@@ -83,13 +84,15 @@ public partial class InputManager : Node
         }
     }
 
+    private static bool IsPressed(MouseButton button) => QaMode.Enabled ? QaMode.HeldButton == button : Input.IsMouseButtonPressed(button);
+
     public InputState GetInputState()
     {
-        var mouseScreenPosition = GetViewport().GetMousePosition() * GetViewport().GetScreenTransform();
+        var mouseScreenPosition = QaMode.Enabled ? QaMode.MousePosition : GetViewport().GetMousePosition() * GetViewport().GetScreenTransform();
 
         _inputState.keyboard.typeDelta = _typeDelta.ToString();
 
-        _inputState.window.isWindowFocused = GetWindow().HasFocus();
+        _inputState.window.isWindowFocused = QaMode.Enabled || GetWindow().HasFocus();
         _inputState.window.windowResolution = GetWindow().Size.ToRenderite();
         _inputState.window.dragAndDropEvent = _droppedFiles.Count != 0
             ? new DragAndDropEvent
@@ -104,11 +107,11 @@ public partial class InputManager : Node
         _inputState.mouse.windowPosition = mouseScreenPosition.ToRenderite();
         _inputState.mouse.scrollWheelDelta =
             new RenderVector2(0.0f, _scrollDelta * 15.0f); // arbitrary factor, it just felt WAY too slow
-        _inputState.mouse.leftButtonState = Input.IsMouseButtonPressed(MouseButton.Left);
-        _inputState.mouse.rightButtonState = Input.IsMouseButtonPressed(MouseButton.Right);
-        _inputState.mouse.middleButtonState = Input.IsMouseButtonPressed(MouseButton.Middle);
-        _inputState.mouse.button4State = Input.IsMouseButtonPressed(MouseButton.Xbutton1);
-        _inputState.mouse.button5State = Input.IsMouseButtonPressed(MouseButton.Xbutton2);
+        _inputState.mouse.leftButtonState = IsPressed(MouseButton.Left);
+        _inputState.mouse.rightButtonState = IsPressed(MouseButton.Right);
+        _inputState.mouse.middleButtonState = IsPressed(MouseButton.Middle);
+        _inputState.mouse.button4State = IsPressed(MouseButton.Xbutton1);
+        _inputState.mouse.button5State = IsPressed(MouseButton.Xbutton2);
         _inputState.vr = HeadOutputManager.Instance.GetVRInputState();
 
         _typeDelta.Clear();
@@ -120,6 +123,7 @@ public partial class InputManager : Node
 
     public void Handle(OutputState state)
     {
+        if (QaMode.Enabled) return; //don't take the cursor away from whoever is using the PC
         var newLockPos = state.lockCursorPosition?.ToGodot();
 
         if (newLockPos.HasValue)

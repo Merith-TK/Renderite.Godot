@@ -71,6 +71,10 @@ public partial class RendererManager : Node
                 i++;
                 dotnetExecutable = next;
             }
+            else if (arg == QaMode.Argument)
+            {
+                AddChild(new QaMode(args[++i]));
+            }
             else if (arg.Contains("noautolaunch"))
             {
                 launchResonite = false;
@@ -92,9 +96,14 @@ public partial class RendererManager : Node
     {
         if (what == NotificationWMCloseRequest)
         {
-            GD.Print("Requesting shutdown...");
-            PrimaryMessagingManager.SendCommand(new RendererShutdownRequest());
+            RequestShutdown();
         }
+    }
+
+    public void RequestShutdown()
+    {
+        GD.Print("Requesting shutdown...");
+        PrimaryMessagingManager.SendCommand(new RendererShutdownRequest());
     }
 
     public override void _Process(double delta)

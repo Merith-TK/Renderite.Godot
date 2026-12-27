@@ -53,6 +53,7 @@ public class AssetManager
 
     public void HandleRenderCommand(RendererCommand command)
     {
+        if (command is ShaderUpload or SetTexture2DData or SetCubemapData or SetTexture3DData) QaMode.CountUpload();
         switch (command)
         {
             //TODO: does frooxengine properly ensure that referenced objects are unreferenced before sending unload commands, or do we need to do so ourselves?

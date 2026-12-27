@@ -77,6 +77,7 @@ public class MaterialManager
         {
             var shader = new ShaderInstance
             {
+                Name = command.file,
                 MeshVariant = ShaderInstance.MeshVariants.GetValueOrDefault(shaderName),
             };
             if (ResourceLoader.Exists(path))
@@ -262,7 +263,9 @@ public class MaterialManager
                     }
                     case MaterialPropertyUpdateType.SetTexture:
                     {
-                        materialTarget.SetTexture(propertyId, RendererManager.Instance.AssetManager.TextureManager.Get(reader.ReadInt()));
+                        var texture = reader.ReadInt();
+                        materialTarget.TextureIds[propertyId] = texture;
+                        materialTarget.SetTexture(propertyId, RendererManager.Instance.AssetManager.TextureManager.Get(texture));
                         break;
                     }
                 }
@@ -283,6 +286,7 @@ public class MaterialManager
     public static void ApplyRenderQueue(MaterialInstance materialTarget, int queue)
     {
         var relative = queue >= 2500 ? queue - 3000 : queue - 2000;
+        materialTarget.RenderQueue = queue;
         materialTarget.RenderPriority = Mathf.Clamp(relative, -128, 127);
     }
 

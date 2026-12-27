@@ -23,6 +23,7 @@ public class MeshInstance : AssetSceneInstance
         }
     }
     public MaterialInstance[] Materials = [];
+    public int SortingOrder;
 
     private MaterialInstance[] _watchedMaterials = [];
     private Rid? _currentBase;
