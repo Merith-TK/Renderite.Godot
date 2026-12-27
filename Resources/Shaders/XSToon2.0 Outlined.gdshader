@@ -1,6 +1,6 @@
 shader_type spatial;
 // Port of Xiexes/Main/Shaders/XSToon2.0 Outlined.shader, see ResoniteXSToon.gdshaderinc
-// RENDERITE_PASSES _XSOutline 0 1
+// RENDERITE_PASSES _XSOutline 1 0
 #ifndef XS_CULL_PROPERTY
 #define XS_CULL_PROPERTY
 #endif

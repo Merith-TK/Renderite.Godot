@@ -24,8 +24,11 @@ float PingPong(float value)
 {
     return abs(mod(value + 1.0, 2.0) - 1.0);
 }
-vec2 WrapCoordinates(vec2 uv, int flags)
+// size: of the mip level that gets sampled. the samplers always repeat, so anything else has to stay half a texel away from
+// the edges, or it would blend with the opposite one
+vec2 WrapCoordinates(vec2 uv, int flags, ivec2 size)
 {
+    vec2 edge = 0.5 / vec2(size);
     float x, y;
 
     int uWrap = flags & TFUWrap;
@@ -64,6 +67,9 @@ vec2 WrapCoordinates(vec2 uv, int flags)
     {
         y = uv.y;
     }
+
+    if (uWrap != TFUWrapRepeat) x = clamp(x, edge.x, 1.0 - edge.x);
+    if (vWrap != TFVWrapRepeat) y = clamp(y, edge.y, 1.0 - edge.y);
 
     return vec2(x, y);
 }
@@ -169,10 +175,6 @@ vec3 HSV_To_RGB(inout vec3 HSV)
 	return (RGB);
 }
 
-vec2 _TransformUV(vec2 uv, vec4 st, int flags)
-{
-    return WrapCoordinates(TransformTex(uv, st), flags);
-}
 
 // source_color uniforms are always decoded from sRGB and others never are, but unity decides by texture instead.
 // decoded: whether the uniform has source_color
@@ -192,7 +194,7 @@ vec4 _ApplyTextureProfile(vec4 c, int flags, bool decoded)
 
 vec4 _SampleTexture(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 uv, int flags)
 {
-    vec2 wrapped = WrapCoordinates(uv, flags);
+    vec2 wrapped = WrapCoordinates(uv, flags, textureSize(linear, 0));
     int filter = flags & TFFilter;
     if (filter == TFFilterLinear)
     {
@@ -239,7 +241,7 @@ vec3 BlendNormals(vec3 n1, vec3 n2)
 
 vec4 _SampleTextureLod(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 uv, int flags, float lod)
 {
-    vec2 wrapped = WrapCoordinates(uv, flags);
+    vec2 wrapped = WrapCoordinates(uv, flags, max(textureSize(linear, 0) >> ivec2(int(max(lod, 0.0))), ivec2(1)));
     int filter = flags & TFFilter;
     if (filter == TFFilterLinear)
     {
@@ -254,7 +256,7 @@ vec4 _SampleTextureLod(sampler2D nearest, sampler2D anisotropic, sampler2D linea
 
 vec4 _SampleTextureGrad(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 uv, int flags, vec2 ddx, vec2 ddy)
 {
-    vec2 wrapped = WrapCoordinates(uv, flags);
+    vec2 wrapped = WrapCoordinates(uv, flags, textureSize(linear, 0));
     int filter = flags & TFFilter;
     if (filter == TFFilterLinear)
     {

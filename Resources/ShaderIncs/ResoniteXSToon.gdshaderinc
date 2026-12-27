@@ -13,7 +13,8 @@
 //
 // Define before including (from the shader variant files):
 // - Cutout, AlphaBlend (Fade), Transparent, AlphaToMask (+ Masked), Dithered: alpha modes
-// - XS_OUTLINE: outlines (unity's geometry shader, "Geometry"), drawn as a second pass ("// RENDERITE_PASSES _XSOutline 0 1")
+// - XS_OUTLINE: outlines (unity's geometry shader, "Geometry"), drawn as a second pass ("// RENDERITE_PASSES _XSOutline 1 0",
+//   first, so it stays behind transparent surfaces)
 //   of the hull extruded along the normals, keeping its back faces
 // - XS_WIREFRAME: the WireframeOverride plugin (draws the triangles as lines), uses the barycentric mesh variant
 // - XS_CULL_PROPERTY: culling comes from the _Culling property (the Toon2.0 variants) instead of _Cull
@@ -24,11 +25,25 @@
 render_mode cull_disabled;
 
 #if defined(AlphaBlend)
-render_mode blend_mix, depth_draw_never;
+render_mode blend_mix;
 #elif defined(Transparent)
-render_mode blend_premul_alpha, depth_draw_never;
+render_mode blend_premul_alpha;
 #elif defined(AlphaToMask)
 render_mode alpha_to_coverage;
+#endif
+
+#if defined(AlphaBlend) || defined(Transparent)
+#if defined(ZWRITE_MODE) && ZWRITE_MODE == 0
+render_mode depth_draw_always;
+#else
+render_mode depth_draw_never;
+#endif
+#endif
+
+// unity's keyword has the same name as godot's normal map output, so writing to that wouldn't compile
+#ifdef NORMAL_MAP
+#undef NORMAL_MAP
+#define XS_NORMAL_MAP
 #endif
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
@@ -233,7 +248,7 @@ void fragment()
     float roughness = 1.0 - gloss;
     xsRoughness = roughness * (1.7 - 0.7 * roughness);
 
-#ifdef NORMAL_MAP
+#ifdef XS_NORMAL_MAP
     SetNormalMap(UnpackScaleNormal(SampleTexture(BumpMap, XSUV(_UVSetNormal) * _BumpMap_ST.xy + _BumpMap_ST.zw), _BumpScale));
 #endif
 
@@ -266,7 +281,7 @@ void fragment()
     SPECULAR = 0.0;
     vec3 worldView = UnitySpace((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
     vec3 worldNormal = UnitySpace((INV_VIEW_MATRIX * vec4(TangentToViewNormal(vec3(0.0, 0.0, 1.0)), 0.0)).xyz);
-#ifdef NORMAL_MAP
+#ifdef XS_NORMAL_MAP
     worldNormal = UnitySpace((INV_VIEW_MATRIX * vec4(TangentToViewNormal(UnpackScaleNormal(SampleTexture(BumpMap, XSUV(_UVSetNormal) * _BumpMap_ST.xy + _BumpMap_ST.zw), _BumpScale)), 0.0)).xyz);
 #endif
     vec2 matcapUv = XSMatcapSample(vec3(0.0, 1.0, 0.0), normalize(worldView), normalize(worldNormal));
