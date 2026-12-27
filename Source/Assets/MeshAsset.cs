@@ -74,12 +74,7 @@ public class MeshAsset
                     ? null
                     : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
 
-                var built = variant switch
-                {
-                    MeshVariant.Barycentric => BuildBarycentricSurface(arrays, format, primitive, indices),
-                    MeshVariant.Billboard => BuildBillboardSurface(arrays, format, primitive, indices),
-                    _ => null,
-                };
+                var built = BuildVariantSurface(variant, arrays, format, primitive, indices);
                 //surfaces the variant doesn't apply to are copied as is
                 if (built is null) RenderingServer.MeshAddSurfaceFromArrays(mesh, primitive, arrays, null, null, format);
                 else RenderingServer.MeshAddSurfaceFromArrays(mesh, RenderingServer.PrimitiveType.Triangles, built.Value.arrays, null, null, built.Value.format);
@@ -91,6 +86,17 @@ public class MeshAsset
             GD.Print($"{variant} mesh build error: {e}");
         }
     }
+
+    /// <summary>
+    /// Builds a triangle surface for the mesh variant, or null if the variant doesn't apply to it
+    /// </summary>
+    public static (Array arrays, RenderingServer.ArrayFormat format)? BuildVariantSurface(MeshVariant variant, Array arrays,
+        RenderingServer.ArrayFormat format, RenderingServer.PrimitiveType primitive, int[] indices) => variant switch
+    {
+        MeshVariant.Barycentric => BuildBarycentricSurface(arrays, format, primitive, indices),
+        MeshVariant.Billboard => BuildBillboardSurface(arrays, format, primitive, indices),
+        _ => null,
+    };
 
     /// <summary>
     /// Every triangle gets its own vertices, with a one hot barycentric coordinate ((1,0,0), (0,1,0), (0,0,1) for the

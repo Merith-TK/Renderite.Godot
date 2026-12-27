@@ -132,8 +132,9 @@ public class ShaderInstance
         PassUniform = null;
         PassValues = [];
         if (BaseShader is null) return;
-        var index = BaseShader.IndexOf(PassesDirective, StringComparison.Ordinal);
-        if (index < 0) return;
+        //only at the start of a line, since comments also mention it
+        var index = BaseShader.StartsWith(PassesDirective, StringComparison.Ordinal) ? 0 : BaseShader.IndexOf("\n" + PassesDirective, StringComparison.Ordinal) + 1;
+        if (index == 0 && !BaseShader.StartsWith(PassesDirective, StringComparison.Ordinal)) return;
         var start = index + PassesDirective.Length;
         var end = BaseShader.IndexOf('\n', start);
         var tokens = BaseShader[start..(end < 0 ? BaseShader.Length : end)].Split(' ', StringSplitOptions.RemoveEmptyEntries);
