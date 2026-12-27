@@ -5,6 +5,7 @@
 #define DEFAULT_CULL_MODE 2
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 MapTexture2DOne(LerpTex)

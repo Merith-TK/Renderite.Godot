@@ -10,6 +10,7 @@
 #define RESONITE_PBS_SURFACE
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 ColorTexture2DWhite(MainTex)
@@ -175,9 +176,9 @@ float PBSRimFactor(vec3 viewNormal, vec3 view)
 // writes everything except alpha
 #define PBSApplySurface(s) \
     PBSLighting _pbsLighting = PBSResolveLighting(s.color.rgb, s.surface); \
-    PBSApplyLighting(_pbsLighting); \
     PBSApplyNormal(s.normal); \
     PBSApplyOcclusion(s.occlusion); \
+    PBSApplyLighting(_pbsLighting); \
     EMISSION = s.emission
 
 #endif

@@ -3,6 +3,8 @@
 #include "res://Resources/ShaderIncs/ResoniteBlendMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PBS_LIT
+#define PBS_USE_OCCLUSION
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 #ifdef _SPECULARHIGHLIGHTS_OFF
@@ -108,8 +110,6 @@ void fragment()
     lighting.albedo *= mix(alpha, 1.0, lighting.metallic);
     alpha = 1.0 - oneMinusReflectivity + alpha * oneMinusReflectivity;
     #endif
-    PBSApplyLighting(lighting);
-
     #ifdef _NORMALMAP
     vec3 normal = UnpackScaleNormal(SampleTexture(BumpMap, uv), _BumpScale);
         #ifdef _DETAIL_MULX2
@@ -120,6 +120,8 @@ void fragment()
     #endif
 
     AO = mix(1.0, SampleTexture(OcclusionMap, uv).g, _OcclusionStrength);
+
+    PBSApplyLighting(lighting);
 
     #ifdef _GLOSSYREFLECTIONS_OFF
     RADIANCE = vec4(0.0, 0.0, 0.0, 1.0);

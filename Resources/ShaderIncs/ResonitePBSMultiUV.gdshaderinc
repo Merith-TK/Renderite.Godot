@@ -3,6 +3,7 @@
 // Every texture can pick which UV channel it uses (_AlbedoUV, _NormalUV, ... 0 to 3).
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PBS_LIT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 ColorTexture2DWhite(MainTex)

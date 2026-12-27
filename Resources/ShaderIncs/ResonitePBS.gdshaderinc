@@ -20,15 +20,9 @@
 // call it after PBSApplyLighting
 #ifdef PBS_TRANSPARENT
 render_mode blend_premul_alpha;
-#ifdef PBS_SPECULAR
-#define PBSMetalReflectivity max(ALBEDO.r, max(ALBEDO.g, ALBEDO.b))
-#else
-#define PBSMetalReflectivity 1.0
-#endif
 #define PBSApplyAlpha(a) \
-    float _pbsReflectivity = mix(0.16 * SPECULAR * SPECULAR, PBSMetalReflectivity, METALLIC); \
     ALBEDO *= mix(a, 1.0, METALLIC); \
-    ALPHA = mix(a, 1.0, _pbsReflectivity)
+    ALPHA = mix(a, 1.0, pbsReflectivity)
 #else
 #define PBSApplyAlpha(a)
 #endif
@@ -86,6 +80,7 @@ struct PBSLighting
     float roughness;
     float specular;
     vec3 specularColor;
+    float reflectivity; // unity's 1 - oneMinusReflectivity
 };
 
 // surface: metallic setup = (metallic, unused, unused, smoothness), specular setup (PBS_SPECULAR) = (specular rgb, smoothness)
@@ -95,11 +90,13 @@ PBSLighting PBSResolveLighting(vec3 albedo, vec4 surface)
     #ifdef PBS_SPECULAR
     SpecularToMetallic(albedo, surface.rgb, l.albedo, l.metallic, l.specular);
     l.specularColor = surface.rgb;
+    l.reflectivity = max(surface.r, max(surface.g, surface.b));
     #else
     l.albedo = albedo;
     l.metallic = surface.r;
     l.specular = 0.5;
-    l.specularColor = vec3(0.0);
+    l.specularColor = mix(vec3(0.04), albedo, l.metallic);
+    l.reflectivity = mix(0.04, 1.0, l.metallic);
     #endif
     l.roughness = 1.0 - surface.a;
     return l;
@@ -111,20 +108,54 @@ PBSLighting PBSResolveLightingSpecular(vec3 albedo, vec4 surface)
     PBSLighting l;
     SpecularToMetallic(albedo, surface.rgb, l.albedo, l.metallic, l.specular);
     l.specularColor = surface.rgb;
+    l.reflectivity = max(surface.r, max(surface.g, surface.b));
     l.roughness = 1.0 - surface.a;
     return l;
 }
 
-#ifdef PBS_SPECULAR
-// metallic can't express a specular color that's tinted differently from the diffuse color. reflections of the environment have
-// to live with that, but lights use the actual color with the same GGX terms as godot
 varying vec3 pbsSpecularColor;
+varying float pbsReflectivity;
 
+// Reflections of the environment get much stronger at grazing angles in unity (FresnelLerp towards grazingTerm) than in
+// godot. This returns the SPECULAR that makes godot's result the same as unity's.
+// godot: f0 * scale + bias, using the approximation from https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile
+float PBSEnvironmentSpecular(PBSLighting l, float nv, float occlusion)
+{
+    float smoothness = 1.0 - l.roughness;
+    float f0 = dot(l.specularColor, vec3(1.0 / 3.0));
+    float grazing = clamp(smoothness + l.reflectivity, 0.0, 1.0);
+    float a = l.roughness * l.roughness;
+    float target = mix(f0, grazing, pow(1.0 - nv, 5.0)) / (a * a + 1.0) * occlusion;
+
+    vec4 r = l.roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+    vec2 scaleBias = vec2(-1.04, 1.04) * a004 + r.zw;
+
+    // the part metallic already provides stays, the rest has to come from the dielectric part
+    float wanted = max((target - scaleBias.y) / scaleBias.x, 0.0);
+    float dielectric = (wanted - dot(l.albedo, vec3(1.0 / 3.0)) * l.metallic) / (1.0 - l.metallic);
+    return sqrt(max(dielectric, 0.0) / 0.16);
+}
+
+// Unity also applies occlusion to reflections. The metallic part of those gets weaker by lowering metallic, with an albedo
+// that keeps the diffuse part the same
+void PBSOccludeMetallic(inout PBSLighting l, float occlusion)
+{
+    float diffusePart = 1.0 - l.metallic;
+    float ratio = l.metallic / diffusePart * occlusion;
+    l.metallic = ratio / (1.0 + ratio);
+    l.albedo *= diffusePart / (1.0 - l.metallic);
+}
+
+// PBS_LIT: the shader is lit like unity's Standard, and sets its surface with PBSApplyLighting
+#ifdef PBS_LIT
+// the same GGX terms as godot, but with the actual specular color: metallic can't express one that's tinted differently from
+// the diffuse color, and SPECULAR is only meant for the environment (see above)
 void light()
 {
     vec3 halfway = normalize(VIEW + LIGHT);
     float nl = max(dot(NORMAL, LIGHT), 0.0);
-    float nv = max(dot(NORMAL, VIEW), 1e-4);
+    float nv = max(abs(dot(NORMAL, VIEW)), 1e-4);
     float nh = clamp(dot(NORMAL, halfway), 0.0, 1.0);
     float lh = clamp(dot(LIGHT, halfway), 0.0, 1.0);
     vec3 incoming = LIGHT_COLOR * ATTENUATION * nl;
@@ -139,14 +170,29 @@ void light()
     SPECULAR_LIGHT += incoming * distribution * visibility * fresnel * SPECULAR_AMOUNT;
 }
 
-#define PBSApplySpecularColor(l) pbsSpecularColor = l.specularColor
+#endif
+
+// the final normal in view space. normal maps have to be set before PBSApplyLighting.
+// PBS_WRITES_NORMAL: the shader writes NORMAL instead of using a normal map
+#if !defined(PBS_WRITES_NORMAL) && (defined(_NORMALMAP) || defined(_PACKED_NORMALMAP) || defined(PBS_USE_NORMAL_MAP))
+#define PBSFinalNormal TangentToViewNormal(NORMAL_MAP * 2.0 - 1.0)
 #else
-#define PBSApplySpecularColor(l)
+#define PBSFinalNormal NORMAL
+#endif
+
+// the shader has to set AO before PBSApplyLighting if this is enabled
+#if defined(_OCCLUSION) || defined(PBS_USE_OCCLUSION)
+#define PBSFinalOcclusion AO
+#else
+#define PBSFinalOcclusion 1.0
 #endif
 
 #define PBSApplyLighting(l) \
-    ALBEDO = l.albedo; METALLIC = l.metallic; ROUGHNESS = l.roughness; SPECULAR = l.specular; \
-    PBSApplySpecularColor(l)
+    l.metallic = min(l.metallic, 0.99); \
+    PBSOccludeMetallic(l, PBSFinalOcclusion); \
+    pbsSpecularColor = l.specularColor; pbsReflectivity = l.reflectivity; \
+    ALBEDO = l.albedo; METALLIC = l.metallic; ROUGHNESS = l.roughness; \
+    SPECULAR = PBSEnvironmentSpecular(l, min(abs(dot(PBSFinalNormal, VIEW)), 1.0), PBSFinalOcclusion)
 
 // godot flips the normals of back faces, unity only does if the shader asks for it. use this for unity shaders that don't
 #define PBSKeepBackFaceNormal if (!FRONT_FACING) { NORMAL = -NORMAL; }

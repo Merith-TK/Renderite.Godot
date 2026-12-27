@@ -4,6 +4,10 @@ render_mode depth_draw_always;
 // Port of PBSRimTransparentZWriteSpecular.shader
 // unity draws a depth only pass (ColorMask 0) first, godot's closest equivalent is writing depth in the transparent pass
 #define PBS_SPECULAR
+// the unity shader checks this keyword without declaring it, so it never has an effect there
+#ifdef _ALBEDOTEX
+#undef _ALBEDOTEX
+#endif
 #define PBS_TRANSPARENT
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
 
