@@ -140,7 +140,12 @@ void PBSResolveAmbient(inout PBSLighting l, float ndv, float occlusion)
     float smoothness = 1.0 - l.roughness;
     float grazing = clamp(smoothness + l.reflectivity, 0.0, 1.0);
     float a = l.roughness * l.roughness;
+    #ifdef PBS_TOON_REFLECTION
+    // ToonBRDF_Indirect
+    vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - clamp(ndv, 0.0, 1.0), 4.0)) * occlusion;
+    #else
     vec3 reflection = mix(l.specularColor, vec3(grazing), pow(1.0 - clamp(ndv, 0.0, 1.0), 5.0)) / (a * a + 1.0) * occlusion;
+    #endif
 
     float reflected, slope;
     float wanted = GodotReflectionF0(l.roughness, ndv, dot(reflection, average), reflected, slope);

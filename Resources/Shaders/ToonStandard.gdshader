@@ -4,6 +4,7 @@ shader_type spatial;
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 // the surface always sets a normal map
 #define PBS_USE_NORMAL_MAP
+#define PBS_TOON_REFLECTION
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteToon.gdshaderinc"
 
