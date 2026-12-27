@@ -86,7 +86,8 @@ void fragment()
     float borderLerp = smoothstep(_EdgeThickness - aaf, _EdgeThickness, borderDist);
 
     // unity normalizes without a check, which gives NaN pixels where the border distance is flat across the pixel
-    vec2 borderGradient = vec2(dFdx(borderDist), dFdy(borderDist));
+    // (screen y points down in godot and up in unity)
+    vec2 borderGradient = vec2(dFdx(borderDist), -dFdy(borderDist));
     vec2 edgeDir = (dot(borderGradient, borderGradient) > 0.0 ? normalize(borderGradient) : vec2(0.0)) * _EdgeNormalStrength;
 
     vec3 edgeNormal = normalize(vec3(edgeDir, 1.0));

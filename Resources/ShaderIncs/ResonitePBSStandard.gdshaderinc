@@ -108,6 +108,7 @@ void fragment()
     // unity's PreMultiplyAlpha: only the diffuse part fades, reflections stay
     float oneMinusReflectivity = 0.96 * (1.0 - lighting.metallic);
     lighting.albedo *= mix(alpha, 1.0, lighting.metallic);
+    lighting.diffuseColor *= alpha;
     alpha = 1.0 - oneMinusReflectivity + alpha * oneMinusReflectivity;
     #endif
     #ifdef _NORMALMAP

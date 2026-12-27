@@ -63,7 +63,8 @@ public class MaterialInstance
         ShaderVariant variant;
         switch (Type)
         {
-            case MaterialRenderType.Opaque:
+            //unity blends with whatever factors are set, the render type doesn't matter for that
+            case MaterialRenderType.Opaque when Mathf.IsZeroApprox(DestinationBlendProp) && !Mathf.IsEqualApprox(SourceBlendProp, 2):
                 variant = ShaderVariant.BlendModeOpaque;
                 break;
             case MaterialRenderType.TransparentCutout:
