@@ -22,6 +22,7 @@
 render_mode blend_premul_alpha;
 #define PBSApplyAlpha(a) \
     ALBEDO *= mix(a, 1.0, METALLIC); \
+    pbsDiffuseColor *= a; \
     ALPHA = mix(a, 1.0, pbsReflectivity)
 #else
 #define PBSApplyAlpha(a)
@@ -80,6 +81,7 @@ struct PBSLighting
     float roughness;
     float specular;
     vec3 specularColor;
+    vec3 diffuseColor; // already reduced by the reflectivity
     float reflectivity; // unity's 1 - oneMinusReflectivity
 };
 
@@ -98,6 +100,7 @@ PBSLighting PBSResolveLighting(vec3 albedo, vec4 surface)
     l.specularColor = mix(vec3(0.04), albedo, l.metallic);
     l.reflectivity = mix(0.04, 1.0, l.metallic);
     #endif
+    l.diffuseColor = albedo * (1.0 - l.reflectivity);
     l.roughness = 1.0 - surface.a;
     return l;
 }
@@ -109,11 +112,13 @@ PBSLighting PBSResolveLightingSpecular(vec3 albedo, vec4 surface)
     SpecularToMetallic(albedo, surface.rgb, l.albedo, l.metallic, l.specular);
     l.specularColor = surface.rgb;
     l.reflectivity = max(surface.r, max(surface.g, surface.b));
+    l.diffuseColor = albedo * (1.0 - l.reflectivity);
     l.roughness = 1.0 - surface.a;
     return l;
 }
 
 varying vec3 pbsSpecularColor;
+varying vec3 pbsDiffuseColor;
 varying float pbsReflectivity;
 
 // Reflections of the environment get much stronger at grazing angles in unity (FresnelLerp towards grazingTerm) than in
@@ -149,8 +154,8 @@ void PBSOccludeMetallic(inout PBSLighting l, float occlusion)
 
 // PBS_LIT: the shader is lit like unity's Standard, and sets its surface with PBSApplyLighting
 #ifdef PBS_LIT
-// the same GGX terms as godot, but with the actual specular color: metallic can't express one that's tinted differently from
-// the diffuse color, and SPECULAR is only meant for the environment (see above)
+// unity's BRDF1 with the actual diffuse and specular colors: metallic can't express a specular color that's tinted
+// differently from the diffuse color, and SPECULAR is only meant for the environment (see above)
 void light()
 {
     vec3 halfway = normalize(VIEW + LIGHT);
@@ -160,7 +165,11 @@ void light()
     float lh = clamp(dot(LIGHT, halfway), 0.0, 1.0);
     vec3 incoming = LIGHT_COLOR * ATTENUATION * nl;
 
-    DIFFUSE_LIGHT += incoming / PI;
+    // unity's DisneyDiffuse. this is added to SPECULAR_LIGHT because godot multiplies DIFFUSE_LIGHT with ALBEDO, which only
+    // approximates the diffuse color in the specular setup
+    float grazing = 0.5 + 2.0 * lh * lh * ROUGHNESS - 1.0;
+    float disney = (1.0 + grazing * pow(1.0 - nl, 5.0)) * (1.0 + grazing * pow(1.0 - min(nv, 1.0), 5.0));
+    SPECULAR_LIGHT += incoming / PI * disney * pbsDiffuseColor;
 
     float a = max(ROUGHNESS * ROUGHNESS, 0.002);
     float d = (nh * a * a - nh) * nh + 1.0;
@@ -190,7 +199,7 @@ void light()
 #define PBSApplyLighting(l) \
     l.metallic = min(l.metallic, 0.99); \
     PBSOccludeMetallic(l, PBSFinalOcclusion); \
-    pbsSpecularColor = l.specularColor; pbsReflectivity = l.reflectivity; \
+    pbsSpecularColor = l.specularColor; pbsDiffuseColor = l.diffuseColor; pbsReflectivity = l.reflectivity; \
     ALBEDO = l.albedo; METALLIC = l.metallic; ROUGHNESS = l.roughness; \
     SPECULAR = PBSEnvironmentSpecular(l, min(abs(dot(PBSFinalNormal, VIEW)), 1.0), PBSFinalOcclusion)
 
