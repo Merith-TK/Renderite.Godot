@@ -22,6 +22,7 @@ public partial class RenderSpace : Node3D
     public Vector3 OverridenPosition;
     public Quaternion OverridenRotation;
     public Vector3 OverridenScale;
+    public int SkyboxMaterialId = -1;
     public readonly List<TransformNode> Nodes = [];
     public readonly SceneInstanceList<MeshInstance> Meshes;
     public readonly SceneInstanceList<SkinnedMeshInstance> SkinnedMeshes;
@@ -68,6 +69,7 @@ public partial class RenderSpace : Node3D
         RootScale = data.rootTransform.scale.ToGodotLiteral(); //we don't want to convert (1,1,1) to (-1,1,1)
 
         OverridePosition = data.overrideViewPosition;
+        SkyboxMaterialId = data.skyboxMaterialAssetId;
         OverridenPosition = data.overridenViewTransform.position.ToGodot();
         OverridenRotation = data.overridenViewTransform.rotation.ToGodot();
         OverridenScale = data.overridenViewTransform.scale.ToGodotLiteral();

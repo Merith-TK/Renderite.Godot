@@ -55,6 +55,13 @@ public class SkinnedMeshInstance : MeshInstance
         UpdateAllTransforms();
         UpdateBlendShapes();
     }
+    protected override void OnBaseChanged()
+    {
+        base.OnBaseChanged();
+        //the base can switch to a variant mesh, make sure the skeleton and blend shapes follow
+        if (SkeletonRid != NullRid && Mesh is not null) RenderingServer.InstanceAttachSkeleton(InstanceRid, SkeletonRid);
+        UpdateBlendShapes();
+    }
     protected override void OnMeshChanged()
     {
         base.OnMeshChanged();

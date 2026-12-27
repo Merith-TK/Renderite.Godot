@@ -31,12 +31,229 @@ public class MeshAsset
     public void Cleanup()
     {
         if (AssetID != new Rid()) RenderingServer.FreeRid(AssetID);
+        foreach (var mesh in _variantMeshes.Values) RenderingServer.FreeRid(mesh);
+        _variantMeshes.Clear();
         Skin = null;
+    }
+
+    //per surface upload info, needed to rebuild the surfaces for the variant meshes
+    private readonly List<RenderingServer.ArrayFormat> _surfaceFormats = new();
+    private readonly List<RenderingServer.PrimitiveType> _surfacePrimitives = new();
+    private Aabb _aabb;
+    private readonly Dictionary<MeshVariant, Rid> _variantMeshes = new();
+
+    /// <summary>
+    /// The mesh to render for a mesh variant, which stands in for a unity geometry shader (see MeshVariant).
+    /// Variant meshes are built from the uploaded surfaces the first time they're requested, and rebuilt whenever the
+    /// mesh is uploaded again
+    /// </summary>
+    public Rid GetVariantMesh(MeshVariant variant)
+    {
+        if (variant is MeshVariant.Default) return AssetID;
+        if (!_variantMeshes.TryGetValue(variant, out var mesh))
+        {
+            mesh = RenderingServer.MeshCreate();
+            _variantMeshes[variant] = mesh;
+            BuildVariantMesh(variant, mesh);
+        }
+        return mesh;
+    }
+
+    private void BuildVariantMesh(MeshVariant variant, Rid mesh)
+    {
+        RenderingServer.MeshClear(mesh);
+        try
+        {
+            var surfaceCount = Mathf.Min(RenderingServer.MeshGetSurfaceCount(AssetID), _surfaceFormats.Count);
+            for (var surface = 0; surface < surfaceCount; surface++)
+            {
+                var arrays = RenderingServer.MeshSurfaceGetArrays(AssetID, surface);
+                var format = _surfaceFormats[surface];
+                var primitive = _surfacePrimitives[surface];
+                var indices = arrays[(int)Mesh.ArrayType.Index].VariantType is Variant.Type.Nil
+                    ? null
+                    : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+
+                var built = variant switch
+                {
+                    MeshVariant.Barycentric => BuildBarycentricSurface(arrays, format, primitive, indices),
+                    MeshVariant.Billboard => BuildBillboardSurface(arrays, format, primitive, indices),
+                    _ => null,
+                };
+                //surfaces the variant doesn't apply to are copied as is
+                if (built is null) RenderingServer.MeshAddSurfaceFromArrays(mesh, primitive, arrays, null, null, format);
+                else RenderingServer.MeshAddSurfaceFromArrays(mesh, RenderingServer.PrimitiveType.Triangles, built.Value.arrays, null, null, built.Value.format);
+            }
+            RenderingServer.MeshSetCustomAabb(mesh, _aabb);
+        }
+        catch (Exception e)
+        {
+            GD.Print($"{variant} mesh build error: {e}");
+        }
+    }
+
+    /// <summary>
+    /// Every triangle gets its own vertices, with a one hot barycentric coordinate ((1,0,0), (0,1,0), (0,0,1) for the
+    /// triangle's corners, in index order) in CUSTOM3.xyz (CUSTOM3.w = 0, so no raw normal/tangent flags).
+    /// Used by the Wireframe shaders
+    /// </summary>
+    private static (Array arrays, RenderingServer.ArrayFormat format)? BuildBarycentricSurface(Array arrays,
+        RenderingServer.ArrayFormat format, RenderingServer.PrimitiveType primitive, int[] indices)
+    {
+        if (primitive is not RenderingServer.PrimitiveType.Triangles || indices is null) return null;
+
+        var expanded = ExpandArrays(arrays, format, indices, true);
+        var barycentrics = new float[indices.Length * 4];
+        for (var i = 0; i < indices.Length; i++) barycentrics[i * 4 + i % 3] = 1f;
+        expanded[(int)Mesh.ArrayType.Custom0 + FlagsChannel] = barycentrics;
+
+        return (expanded, WithCustomFormat(format, FlagsChannel, RenderingServer.ArrayCustomFormat.RgbaFloat));
+    }
+
+    /// <summary>
+    /// Every point becomes a quad of 4 vertices with the point's data (corners in the order (-1,-1), (1,-1), (1,1),
+    /// (-1,1), readable as VERTEX_ID % 4), which the shader expands to face the camera.
+    /// Used by BillboardUnlit, which in unity uses a geometry shader that turns each point into a quad
+    /// </summary>
+    private static (Array arrays, RenderingServer.ArrayFormat format)? BuildBillboardSurface(Array arrays,
+        RenderingServer.ArrayFormat format, RenderingServer.PrimitiveType primitive, int[] indices)
+    {
+        if (primitive is not RenderingServer.PrimitiveType.Points) return null;
+
+        var vertexCount = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length;
+        var points = indices ?? Enumerable.Range(0, vertexCount).ToArray();
+        var corners = new int[points.Length * 4];
+        for (var i = 0; i < corners.Length; i++) corners[i] = points[i / 4];
+
+        //bones are dropped, billboards are never skinned
+        var expanded = ExpandArrays(arrays, format, corners, false);
+
+        //clockwise (godot's front face) as seen from the camera: (-1,-1), (-1,1), (1,1) and (-1,-1), (1,1), (1,-1)
+        var quadIndices = new int[points.Length * 6];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var b = i * 4;
+            quadIndices[i * 6 + 0] = b + 0;
+            quadIndices[i * 6 + 1] = b + 3;
+            quadIndices[i * 6 + 2] = b + 2;
+            quadIndices[i * 6 + 3] = b + 0;
+            quadIndices[i * 6 + 4] = b + 2;
+            quadIndices[i * 6 + 5] = b + 1;
+        }
+        expanded[(int)Mesh.ArrayType.Index] = quadIndices;
+
+        return (expanded, format & ~(RenderingServer.ArrayFormat.FormatBones | RenderingServer.ArrayFormat.FormatWeights | RenderingServer.ArrayFormat.FlagUse8BoneWeights));
+    }
+
+    /// <summary>
+    /// De-indexes every vertex attribute of a surface (vertex i of the result is source vertex indices[i])
+    /// </summary>
+    private static Array ExpandArrays(Array arrays, RenderingServer.ArrayFormat format, int[] indices, bool bones)
+    {
+        var expanded = new Array();
+        expanded.Resize((int)Mesh.ArrayType.Max);
+
+        Variant Get(Mesh.ArrayType type) => arrays[(int)type];
+        bool Has(Mesh.ArrayType type) => Get(type).VariantType is not Variant.Type.Nil;
+
+        if (Has(Mesh.ArrayType.Vertex)) expanded[(int)Mesh.ArrayType.Vertex] = Expand(Get(Mesh.ArrayType.Vertex).AsVector3Array(), indices, 1);
+        if (Has(Mesh.ArrayType.Normal)) expanded[(int)Mesh.ArrayType.Normal] = Expand(Get(Mesh.ArrayType.Normal).AsVector3Array(), indices, 1);
+        if (Has(Mesh.ArrayType.Tangent)) expanded[(int)Mesh.ArrayType.Tangent] = Expand(Get(Mesh.ArrayType.Tangent).AsFloat32Array(), indices, 4);
+        if (Has(Mesh.ArrayType.Color)) expanded[(int)Mesh.ArrayType.Color] = Expand(Get(Mesh.ArrayType.Color).AsColorArray(), indices, 1);
+        if (Has(Mesh.ArrayType.TexUV)) expanded[(int)Mesh.ArrayType.TexUV] = Expand(Get(Mesh.ArrayType.TexUV).AsVector2Array(), indices, 1);
+        if (Has(Mesh.ArrayType.TexUV2)) expanded[(int)Mesh.ArrayType.TexUV2] = Expand(Get(Mesh.ArrayType.TexUV2).AsVector2Array(), indices, 1);
+        for (var channel = 0; channel < 4; channel++)
+        {
+            var customType = Mesh.ArrayType.Custom0 + channel;
+            if (!Has(customType)) continue;
+            expanded[(int)customType] = Expand(Get(customType).AsFloat32Array(), indices, CustomStride(format, channel));
+        }
+        if (bones && Has(Mesh.ArrayType.Bones) && Has(Mesh.ArrayType.Weights))
+        {
+            var boneStride = format.HasFlag(RenderingServer.ArrayFormat.FlagUse8BoneWeights) ? 8 : 4;
+            expanded[(int)Mesh.ArrayType.Bones] = Expand(Get(Mesh.ArrayType.Bones).AsInt32Array(), indices, boneStride);
+            expanded[(int)Mesh.ArrayType.Weights] = Expand(Get(Mesh.ArrayType.Weights).AsFloat32Array(), indices, boneStride);
+        }
+        return expanded;
+    }
+
+    //custom channel layout (see WRITING_SHADERS.md): CUSTOM0.xy = unity UV2, CUSTOM1.xy = unity UV3,
+    //CUSTOM2 = uncompressed tangent, CUSTOM3.xyz = uncompressed normal (in unity space) and CUSTOM3.w = flags saying which
+    //of those are there. godot always stores normals and tangents octahedral compressed (normalized, tangents keep only a
+    //sign), which destroys them when they're used as generic data (text keeps dilate/outline in the normal, billboards
+    //their size/rotation, UI_CircleSegment its border color in the tangent), so those meshes get uncompressed copies.
+    //the barycentric variant mesh replaces CUSTOM3 with barycentrics (and no flags)
+    private const int UV2Channel = 0;
+    private const int UV3Channel = 1;
+    private const int RawTangentChannel = 2;
+    private const int FlagsChannel = 3;
+    private const int RawNormalFlag = 1;
+    private const int RawTangentFlag = 2;
+
+    private static int CustomShift(int channel) =>
+        (int)RenderingServer.ArrayFormat.FormatCustomBase + channel * (int)RenderingServer.ArrayFormat.FormatCustomBits;
+
+    /// <summary>
+    /// Format flags for a float custom channel (godot reads them back as float arrays)
+    /// </summary>
+    private static RenderingServer.ArrayFormat CustomFormat(int channel, RenderingServer.ArrayCustomFormat customFormat) =>
+        (RenderingServer.ArrayFormat)((long)RenderingServer.ArrayFormat.FormatCustom0 << channel) |
+        (RenderingServer.ArrayFormat)((long)customFormat << CustomShift(channel));
+
+    /// <summary>
+    /// Replaces a custom channel's format in existing format flags
+    /// </summary>
+    private static RenderingServer.ArrayFormat WithCustomFormat(RenderingServer.ArrayFormat format, int channel, RenderingServer.ArrayCustomFormat customFormat)
+    {
+        var mask = (long)RenderingServer.ArrayFormat.FormatCustomMask << CustomShift(channel);
+        return (RenderingServer.ArrayFormat)((long)format & ~mask) | CustomFormat(channel, customFormat);
+    }
+
+    private static int CustomStride(RenderingServer.ArrayFormat format, int channel)
+    {
+        var customFormat = (RenderingServer.ArrayCustomFormat)(((long)format >> CustomShift(channel)) & (long)RenderingServer.ArrayFormat.FormatCustomMask);
+        return customFormat switch
+        {
+            RenderingServer.ArrayCustomFormat.RFloat => 1,
+            RenderingServer.ArrayCustomFormat.RgFloat => 2,
+            RenderingServer.ArrayCustomFormat.RgbFloat => 3,
+            _ => 4,
+        };
+    }
+    /// <summary>
+    /// Converts unity tangents (x, y, z, w per vertex) to the array godot expects
+    /// </summary>
+    public static float[] ConvertTangents(float[] tangents) => tangents;
+    /// <summary>
+    /// Whether a tangent survives godot's octahedral compression (unit length xyz, w = +-1)
+    /// </summary>
+    private static bool IsUnitTangent(Vector4 tangent) =>
+        Mathf.Abs(new Vector3(tangent.X, tangent.Y, tangent.Z).Length() - 1f) < 0.01f && Mathf.IsEqualApprox(Mathf.Abs(tangent.W), 1f);
+    /// <summary>
+    /// Whether a normal survives godot's octahedral compression (unit length)
+    /// </summary>
+    private static bool IsUnitNormal(Vector3 normal) => Mathf.Abs(normal.Length() - 1f) < 0.01f;
+
+    /// <summary>
+    /// De-indexes a vertex attribute array with stride elements per vertex
+    /// </summary>
+    private static T[] Expand<T>(T[] source, int[] indices, int stride)
+    {
+        var result = new T[indices.Length * stride];
+        for (var i = 0; i < indices.Length; i++)
+        {
+            var sourceIndex = indices[i] * stride;
+            if (sourceIndex + stride > source.Length) continue;
+            System.Array.Copy(source, sourceIndex, result, i * stride, stride);
+        }
+        return result;
     }
 
     public void Upload(MeshUploadData meshUploadData)
     {
         RenderingServer.MeshClear(AssetID);
+        _surfaceFormats.Clear();
+        _surfacePrimitives.Clear();
 
         try
         {
@@ -442,7 +659,7 @@ public class MeshAsset
             {
                 form |= RenderingServer.ArrayFormat.FormatTangent;
                 baseArray[(int)Mesh.ArrayType.Tangent] =
-                    tangentList.SelectMany(i => new[] { i.X, i.Y, i.Z, i.W }).ToArray();
+                    ConvertTangents(tangentList.SelectMany(i => new[] { i.X, i.Y, i.Z, i.W }).ToArray());
             }
 
             if (usesColor)
@@ -463,7 +680,46 @@ public class MeshAsset
                 baseArray[(int)Mesh.ArrayType.TexUV2] = uv1List.ToArray();
             }
 
-            //TODO: custom channels for other UVs
+            if (usesUV2)
+            {
+                form |= CustomFormat(UV2Channel, RenderingServer.ArrayCustomFormat.RgFloat);
+                baseArray[(int)Mesh.ArrayType.Custom0 + UV2Channel] = uv2List.SelectMany(i => new[] { i.X, i.Y }).ToArray();
+            }
+
+            if (usesUV3)
+            {
+                form |= CustomFormat(UV3Channel, RenderingServer.ArrayCustomFormat.RgFloat);
+                baseArray[(int)Mesh.ArrayType.Custom0 + UV3Channel] = uv3List.SelectMany(i => new[] { i.X, i.Y }).ToArray();
+            }
+
+            //uncompressed normal/tangent copies for meshes that use them as data, see the custom channel layout
+            var rawNormals = usesNormal && normalList.Any(i => !IsUnitNormal(i));
+            var rawTangents = usesTangent && (usesUV2 || usesUV3 || tangentList.Any(i => !IsUnitTangent(i)));
+            if (rawTangents)
+            {
+                form |= CustomFormat(RawTangentChannel, RenderingServer.ArrayCustomFormat.RgbaFloat);
+                baseArray[(int)Mesh.ArrayType.Custom0 + RawTangentChannel] = tangentList.SelectMany(i => new[] { i.X, i.Y, i.Z, i.W }).ToArray();
+            }
+            if (rawNormals || rawTangents)
+            {
+                var flags = (rawNormals ? RawNormalFlag : 0) | (rawTangents ? RawTangentFlag : 0);
+                var flagsData = new float[vertCount * 4];
+                for (var i = 0; i < vertCount; i++)
+                {
+                    if (rawNormals && i < normalList.Count)
+                    {
+                        //normalList is converted to godot space, the raw copy stays in unity space
+                        flagsData[i * 4 + 0] = -normalList[i].X;
+                        flagsData[i * 4 + 1] = normalList[i].Y;
+                        flagsData[i * 4 + 2] = normalList[i].Z;
+                    }
+                    flagsData[i * 4 + 3] = flags;
+                }
+                form |= CustomFormat(FlagsChannel, RenderingServer.ArrayCustomFormat.RgbaFloat);
+                baseArray[(int)Mesh.ArrayType.Custom0 + FlagsChannel] = flagsData;
+            }
+
+            //TODO: custom channels for UV4-7
             if (usesBones)
             {
                 form |= RenderingServer.ArrayFormat.FormatBones;
@@ -480,6 +736,8 @@ public class MeshAsset
                 arr[(int)Mesh.ArrayType.Index] = indexList[i];
                 var type = typeList[i];
                 RenderingServer.MeshAddSurfaceFromArrays(AssetID, type, arr, null, null, form);
+                _surfaceFormats.Add(form);
+                _surfacePrimitives.Add(type);
             }
 
             end:
@@ -488,7 +746,9 @@ public class MeshAsset
             Skin = new Transform3D[bindPoses.Length];
             for (var i = 0; i < bindPoses.Length; i++) Skin[i] = bindPoses[i].ToGodot();
 
-            RenderingServer.MeshSetCustomAabb(AssetID, meshUploadData.bounds.ToGodot());
+            _aabb = meshUploadData.bounds.ToGodot();
+            RenderingServer.MeshSetCustomAabb(AssetID, _aabb);
+            foreach (var (variant, mesh) in _variantMeshes) BuildVariantMesh(variant, mesh);
 
             MeshChanged.Invoke();
         }

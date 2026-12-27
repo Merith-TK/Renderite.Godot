@@ -231,3 +231,29 @@ Underneath this uniform, add ``DefineRectClip``, no semicolon.
 If the shader does not have a vertex function, add one, and put ``StartRectClip`` in it, again no semicolon.
 
 Finally, within the fragment function, at the very start, call ``DoRectClip(rect);``, where ``rect`` is the name of our uniform from before.
+
+### Vertex Attributes
+
+Godot only has ``UV`` and ``UV2`` (Unity's ``TEXCOORD0``/``TEXCOORD1``), so ``MeshAsset`` puts the rest in custom channels. In ``vertex()``:
+
+- ``UnityUV2`` (``CUSTOM0.xy``) is Unity's ``TEXCOORD2``, and ``UnityUV3`` (``CUSTOM1.xy``) is ``TEXCOORD3``.
+- ``UnityRawNormal`` and ``UnityRawTangent`` are Unity's ``NORMAL`` and ``TANGENT`` as raw data, in Unity space. Godot compresses normals and tangents to unit vectors (tangents keep only a sign), so shaders that store other data in them (text's dilate/outline, billboard point size/rotation, ``UI_CircleSegment``'s border color, ``UI_Unlit``'s ``TEXTURE_LERPCOLOR``) must use these instead. Meshes that need it get uncompressed copies in ``CUSTOM2`` (tangent) and ``CUSTOM3.xyz`` (normal), with ``CUSTOM3.w`` flagging which are present; otherwise the compressed values are exact and get used.
+
+### Geometry Shaders
+
+Godot has no geometry shaders. Unity shaders that use one are rendered with a variant of the mesh instead (``MeshVariant``, ``MeshAsset.GetVariantMesh``): ``MeshInstance`` switches to it when one of its materials needs it. Add the shader name to ``ShaderInstance.MeshVariants``:
+
+- ``Barycentric``: de-indexed triangles with per corner barycentrics in ``CUSTOM3`` (this replaces the raw normal/flags). Used by Wireframe, see ``ResoniteWireframe.gdshaderinc``.
+- ``Billboard``: every point becomes 4 vertices (corner = ``VERTEX_ID % 4``) for the shader to expand into a quad. Used by BillboardUnlit.
+
+### Skyboxes
+
+Skybox shaders are ported as ``shader_type sky`` (use ``EYEDIR``, converted to Unity space by flipping X). ``SkyboxManager`` puts the active render space's skybox material on the ``WorldEnvironment`` sky, but only if its shader is a sky shader; otherwise it keeps the default sky.
+
+### Multi Pass Shaders
+
+Unity shaders whose passes only differ by a value (FurFX's fur shells, XSToon's outline pass) are ported as one shader that declares its passes on a line ``// RENDERITE_PASSES <uniform> <value0> <value1> ...``. ``MaterialInstance`` then renders one Godot material per pass, chained with ``next_pass``, each with ``<uniform>`` set to its pass' value. All material properties are mirrored to every pass.
+
+### Custom Lighting
+
+Unity shaders with their own lighting model (Toon, FurFX, XSToon) do the per light part in Godot's ``light()``, and leave ambient and reflections to Godot (set ``METALLIC``/``ROUGHNESS``/``SPECULAR`` to match, or to 0 to turn them off). Unity's light color corresponds to ``LIGHT_COLOR / PI`` (Godot's Lambert divides by PI, Unity's doesn't). ``SPECULAR_LIGHT`` isn't multiplied by the albedo, ``DIFFUSE_LIGHT`` is (and by ``1 - METALLIC``).
