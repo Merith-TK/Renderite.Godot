@@ -3,7 +3,9 @@ shader_type spatial;
 // a paint pattern, faded out at the sides of the stroke (uv x). Unity uses alpha:fade, which is godot's blend_mix
 render_mode blend_mix;
 
+#define PBS_LIT
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 uniform vec4 _Color : source_color = vec4(1.0);
 ColorTexture2DWhite(MainTex)
@@ -27,9 +29,8 @@ void fragment()
     vec2 paintUv = UV * _PaintTex_ST.xy + _PaintTex_ST.zw;
 
     vec4 c = SampleTexture(MainTex, mainUv) * _Color;
-    ALBEDO = c.rgb;
-    METALLIC = _Metallic;
-    ROUGHNESS = 1.0 - _Glossiness;
+    PBSLighting l = PBSResolveLighting(c.rgb, vec4(_Metallic, 0.0, 0.0, _Glossiness));
+    PBSApplyLighting(l);
 
     c.a *= saturate(min(mainUv.x / _SideFadeSize, (1.0 - mainUv.x) / _SideFadeSize));
 

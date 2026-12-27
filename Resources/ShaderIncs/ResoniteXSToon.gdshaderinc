@@ -76,13 +76,19 @@ uniform float _BumpScale = 1.0;
 MapTexture2DOne(MetallicGlossMap)
 STData(MetallicGlossMap)
 ColorTexture2DBlack(Matcap)
-uniform vec4 _MatcapTint : source_color = vec4(1.0);
+// some variants mark these as HDR, and unity doesn't decode HDR colors
+#ifdef XS_HDR_COLORS
+#define XS_COLOR
+#else
+#define XS_COLOR : source_color
+#endif
+uniform vec4 _MatcapTint XS_COLOR = vec4(1.0);
 uniform float _Metallic = 0.0;
 uniform float _Glossiness = 0.0;
 uniform float _Reflectivity = 1.0;
 ColorTexture2DWhite(EmissionMap)
 STData(EmissionMap)
-uniform vec4 _EmissionColor : source_color = vec4(0.0);
+uniform vec4 _EmissionColor XS_COLOR = vec4(0.0);
 uniform vec4 _RimColor : source_color = vec4(1.0);
 uniform float _RimAlbedoTint = 0.0;
 uniform float _RimCubemapTint = 0.0;
@@ -110,7 +116,7 @@ uniform float _OutlineAlbedoTint = 0.0;
 uniform float _OutlineEmissive = 0.0;
 MapTexture2DOne(OutlineMask)
 uniform float _OutlineWidth = 1.0;
-uniform vec4 _OutlineColor : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec4 _OutlineColor XS_COLOR = vec4(0.0, 0.0, 0.0, 1.0);
 MapTexture2DOne(ThicknessMap)
 STData(ThicknessMap)
 uniform vec4 _SSColor : source_color = vec4(0.0);
@@ -207,7 +213,7 @@ void fragment()
 #else
     // unity draws the triangles as line strips v0 -> v1 -> v2 (not closing the triangle), 1 pixel wide
     vec3 lineDistances = WireframeScreenDistances(wireframeBarycentric);
-    if (min(lineDistances.z, lineDistances.x) > 1.0) discard;
+    if (min(lineDistances.z, lineDistances.x) > 1.4) discard; // antialiased lines are sqrt(2) pixels wide
 #endif
 
     vec4 albedo = SampleTexture(MainTex, XSUV(_UVSetAlbedo) * _MainTex_ST.xy + _MainTex_ST.zw) * _Color;
@@ -354,67 +360,68 @@ void light()
     if (XSIsOutline)
     {
         if (_OutlineEmissive < 0.5) DIFFUSE_LIGHT += saturate(attenuation * ndl) * lightCol;
-        return;
     }
+    else // godot doesn't allow return in light()
 #endif
-
-    vec3 halfVector = normalize(LIGHT + VIEW);
-    float vdn = abs(dot(VIEW, NORMAL));
-    float ndh = max(dot(NORMAL, halfVector), 0.0);
-    float ldh = max(dot(LIGHT, halfVector), 0.0);
-
-    // ramp, the main directional light (unity's base pass) also shadows the ramp coordinate
-    float remapRamp = ndl * 0.5 + 0.5;
-    if (LIGHT_IS_DIRECTIONAL) remapRamp *= attenuation;
-    vec3 ramp = SampleTextureLod(Ramp, vec2(remapRamp, xsRampMask), 0.0).rgb;
-
-    // shadow rim
-    float shadowRimIntensity = saturate(1.0 - vdn) * pow(max(1.0 - ndl, 0.0), _ShadowRimThreshold * 2.0);
-    shadowRimIntensity = smoothstep(_ShadowRimRange - _ShadowRimSharpness, _ShadowRimRange + _ShadowRimSharpness, shadowRimIntensity);
-    vec3 shadowRim = mix(vec3(1.0), _ShadowRim.rgb * mix(vec3(1.0), xsDiffuseColor, _ShadowRimAlbedoTint), shadowRimIntensity);
-
-    // diffuse, godot multiplies by ALBEDO and (1 - METALLIC) (XSToon's albedo darkening)
-    DIFFUSE_LIGHT += ramp * attenuation * lightCol * shadowRim;
-
-    // rim light
-    float rimIntensity = ndl < 0.0 ? 0.0 : saturate(1.0 - vdn) * pow(ndl, _RimThreshold);
-    rimIntensity = smoothstep(_RimRange - _RimSharpness, _RimRange + _RimSharpness, rimIntensity);
-    vec3 rim = rimIntensity * _RimIntensity * lightCol;
-    rim *= mix(1.0, attenuation, _RimAttenEffect);
-    rim *= _RimColor.rgb * mix(vec3(1.0), xsDiffuseColor, _RimAlbedoTint);
-
-    // direct specular (GGX)
-    float smoothness = max(0.01, _SpecularArea);
-    smoothness *= 1.7 - 0.7 * smoothness;
-    float sndl = saturate(ndl);
-    float specRoughness = 1.0 - smoothness;
-    float v = XSSmithJointGGXVisibility(sndl, vdn, specRoughness);
-    // XSToon's F_Schlick with a zero specular color (the exponent is -5.55473 * VoH - 6.98316 * VoH, sic)
-    float f = exp2((-5.55473 * ldh) - (6.98316 * ldh));
-    float a2 = specRoughness * specRoughness;
-    a2 *= a2;
-    float dTerm = (ndh * a2 - ndh) * ndh + 1.0;
-    float d = (1.0 / PI) * a2 / (dTerm * dTerm + 1e-7);
-    float specular = (max(0.0, v * d * PI * sndl) * f * attenuation) * _SpecularIntensity;
-    vec3 directSpecular = specular * attenuation * lightCol;
-    directSpecular = mix(directSpecular, directSpecular * xsDiffuseColor, _SpecularAlbedoTint);
-
-    vec3 result = max(directSpecular, rim);
-
-    // subsurface scattering
-    if (any(greaterThan(_SSColor.rgb, vec3(0.0))))
     {
-        float ssAttenuation = saturate(attenuation * (ndl * 0.5 + 0.5));
-        vec3 h = normalize(LIGHT + NORMAL * _SSDistortion);
-        float vdh = pow(saturate(dot(VIEW, -h)), _SSPower);
-        vec3 i = _SSColor.rgb * vdh * ssAttenuation * _SSScale * xsThickness;
-        result += max(vec3(0.0), lightCol * i * xsAlbedo);
+        vec3 halfVector = normalize(LIGHT + VIEW);
+        float vdn = abs(dot(VIEW, NORMAL));
+        float ndh = max(dot(NORMAL, halfVector), 0.0);
+        float ldh = max(dot(LIGHT, halfVector), 0.0);
+
+        // ramp, the main directional light (unity's base pass) also shadows the ramp coordinate
+        float remapRamp = ndl * 0.5 + 0.5;
+        if (LIGHT_IS_DIRECTIONAL) remapRamp *= attenuation;
+        vec3 ramp = SampleTextureLod(Ramp, vec2(remapRamp, xsRampMask), 0.0).rgb;
+
+        // shadow rim
+        float shadowRimIntensity = saturate(1.0 - vdn) * pow(max(1.0 - ndl, 0.0), _ShadowRimThreshold * 2.0);
+        shadowRimIntensity = smoothstep(_ShadowRimRange - _ShadowRimSharpness, _ShadowRimRange + _ShadowRimSharpness, shadowRimIntensity);
+        vec3 shadowRim = mix(vec3(1.0), _ShadowRim.rgb * mix(vec3(1.0), xsDiffuseColor, _ShadowRimAlbedoTint), shadowRimIntensity);
+
+        // diffuse, godot multiplies by ALBEDO and (1 - METALLIC) (XSToon's albedo darkening)
+        DIFFUSE_LIGHT += ramp * attenuation * lightCol * shadowRim;
+
+        // rim light
+        float rimIntensity = ndl < 0.0 ? 0.0 : saturate(1.0 - vdn) * pow(ndl, _RimThreshold);
+        rimIntensity = smoothstep(_RimRange - _RimSharpness, _RimRange + _RimSharpness, rimIntensity);
+        vec3 rim = rimIntensity * _RimIntensity * lightCol;
+        rim *= mix(1.0, attenuation, _RimAttenEffect);
+        rim *= _RimColor.rgb * mix(vec3(1.0), xsDiffuseColor, _RimAlbedoTint);
+
+        // direct specular (GGX)
+        float smoothness = max(0.01, _SpecularArea);
+        smoothness *= 1.7 - 0.7 * smoothness;
+        float sndl = saturate(ndl);
+        float specRoughness = 1.0 - smoothness;
+        float v = XSSmithJointGGXVisibility(sndl, vdn, specRoughness);
+        // XSToon's F_Schlick with a zero specular color (the exponent is -5.55473 * VoH - 6.98316 * VoH, sic)
+        float f = exp2((-5.55473 * ldh) - (6.98316 * ldh));
+        float a2 = specRoughness * specRoughness;
+        a2 *= a2;
+        float dTerm = (ndh * a2 - ndh) * ndh + 1.0;
+        float d = (1.0 / PI) * a2 / (dTerm * dTerm + 1e-7);
+        float specular = (max(0.0, v * d * PI * sndl) * f * attenuation) * _SpecularIntensity;
+        vec3 directSpecular = specular * attenuation * lightCol;
+        directSpecular = mix(directSpecular, directSpecular * xsDiffuseColor, _SpecularAlbedoTint);
+
+        vec3 result = max(directSpecular, rim);
+
+        // subsurface scattering
+        if (any(greaterThan(_SSColor.rgb, vec3(0.0))))
+        {
+            float ssAttenuation = saturate(attenuation * (ndl * 0.5 + 0.5));
+            vec3 h = normalize(LIGHT + NORMAL * _SSDistortion);
+            float vdh = pow(saturate(dot(VIEW, -h)), _SSPower);
+            vec3 i = _SSColor.rgb * vdh * ssAttenuation * _SSScale * xsThickness;
+            result += max(vec3(0.0), lightCol * i * xsAlbedo);
+        }
+
+        // matcap, lit by the light (and darkened by the ramp for rough surfaces)
+        result += xsMatcap * lightCol * attenuation * 0.5 * mix(vec3(1.0), ramp, xsRoughness);
+
+        SPECULAR_LIGHT += result * xsOcclusion;
     }
-
-    // matcap, lit by the light (and darkened by the ramp for rough surfaces)
-    result += xsMatcap * lightCol * attenuation * 0.5 * mix(vec3(1.0), ramp, xsRoughness);
-
-    SPECULAR_LIGHT += result * xsOcclusion;
 }
 
 #endif

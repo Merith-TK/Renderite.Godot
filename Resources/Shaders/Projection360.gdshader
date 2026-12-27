@@ -55,8 +55,6 @@ uniform vec4 _Rect = vec4(0.0, 0.0, 1.0, 1.0);
 uniform float _OffsetFactor = 0.0;
 uniform float _OffsetUnits = 0.0;
 
-const float PI = 3.14159265359;
-
 DefineRectClip
 
 varying vec3 projectionDir;

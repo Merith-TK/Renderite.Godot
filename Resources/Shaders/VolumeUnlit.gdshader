@@ -106,7 +106,7 @@ void fragment()
 
     if (distance(camPos, end) < distance(camPos, start)) discard;
 
-    float steps = min(dist / _StepSize, 1024.0);
+    int steps = int(ceil(min(dist / _StepSize, 1024.0)));
 
     vec4 acc = vec4(0.0);
 #ifdef HIT_THRESHOLD
@@ -118,7 +118,7 @@ void fragment()
     gain *= length(ndir * normalize(volumeScale)) * _StepSize;
 #endif
 
-    for (int f = 0; float(f) < steps; f++)
+    for (int f = 0; f < steps; f++)
     {
         // unity space texture coordinates
 #ifdef ALPHA_CHANNEL

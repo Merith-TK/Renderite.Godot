@@ -9,4 +9,5 @@ shader_type spatial;
 #ifndef Masked
 #define Masked
 #endif
+#define XS_HDR_COLORS
 #include "res://Resources/ShaderIncs/ResoniteXSToon.gdshaderinc"

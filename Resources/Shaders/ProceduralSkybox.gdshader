@@ -72,9 +72,9 @@ float getMiePhase(float eyeCos, float eyeCos2)
     return temp;
 }
 
-float calcSunSpot(vec3 vec1, vec3 vec2)
+float calcSunSpot(vec3 sun, vec3 ray)
 {
-    vec3 delta = vec1 - vec2;
+    vec3 delta = sun - ray;
     float dist = length(delta);
     float spot = 1.0 - smoothstep(0.0, _SunSize, dist);
     return kSunScale * spot * spot;

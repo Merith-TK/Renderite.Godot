@@ -16,7 +16,8 @@ uniform float _Glossiness = 0.5;
 NormalTexture2D(BumpMap)
 uniform float _BumpScale = 1.0;
 ColorTexture2DWhite(EmissionMap)
-uniform vec4 _EmissionColor : source_color = vec4(0.0);
+// HDR properties are linear in unity
+uniform vec4 _EmissionColor = vec4(0.0);
 
 void fragment()
 {

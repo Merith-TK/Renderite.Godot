@@ -1,7 +1,9 @@
 shader_type spatial;
 // Port of Testing/FaceExplodeShader.shader: a standard metallic surface pushed out along the vertex normals by _Explode
 
+#define PBS_LIT
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 uniform vec4 _Color : source_color = vec4(1.0);
 ColorTexture2DWhite(MainTex)
@@ -18,7 +20,6 @@ void vertex()
 void fragment()
 {
     vec4 c = SampleSTTexture(MainTex, UV) * _Color;
-    ALBEDO = c.rgb;
-    METALLIC = _Metallic;
-    ROUGHNESS = 1.0 - _Glossiness;
+    PBSLighting l = PBSResolveLighting(c.rgb, vec4(_Metallic, 0.0, 0.0, _Glossiness));
+    PBSApplyLighting(l);
 }

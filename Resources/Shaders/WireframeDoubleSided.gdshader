@@ -2,7 +2,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 // Port of Common/WireframeDoubleSided.shader (see ResoniteWireframe.gdshaderinc for how the geometry shader is replaced)
-// unity draws the back faces (inner colors) and front faces in separate passes, here it's one pass picking by facing
+// unity draws the back faces (inner colors) before the front faces, in separate passes
+// RENDERITE_PASSES _WireframePass 0 1
 #define DEFAULT_ZWRITE_MODE 1
 #include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
@@ -24,6 +25,8 @@ uniform float _Exp = 1.0;
 uniform float _OffsetFactor = 0.0;
 uniform float _OffsetUnits = 0.0;
 
+uniform float _WireframePass = 0.0;
+
 void vertex()
 {
     WireframeVertex
@@ -31,6 +34,8 @@ void vertex()
 
 void fragment()
 {
+    if (FRONT_FACING != (_WireframePass > 0.5)) discard;
+
     vec3 worldPos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
     float l = WireframeLineLerp(WireframeDistances(worldPos));
 
