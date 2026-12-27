@@ -257,3 +257,7 @@ Unity shaders whose passes only differ by a value (FurFX's fur shells, XSToon's 
 ### Custom Lighting
 
 Unity shaders with their own lighting model (Toon, FurFX, XSToon) do the per light part in Godot's ``light()``, and leave ambient and reflections to Godot (set ``METALLIC``/``ROUGHNESS``/``SPECULAR`` to match, or to 0 to turn them off). Unity's light color corresponds to ``LIGHT_COLOR / PI`` (Godot's Lambert divides by PI, Unity's doesn't). ``SPECULAR_LIGHT`` isn't multiplied by the albedo, ``DIFFUSE_LIGHT`` is (and by ``1 - METALLIC``).
+
+Lighting that shaders can't read themselves is available as global uniforms, set by ``GlobalLighting`` and declared in the project settings: ``renderite_ambient_direction`` (the direction and strength Unity's ambient probe is brighter from, the sum of the xyz of ``unity_SHAr/g/b``) and ``renderite_main_light`` (xyz: direction towards the brightest directional light, w: 0 if there is none). Both are in Godot's world space.
+
+Ambient light can use a different normal than reflections do, by setting ``TANGENT`` to it and ``BENT_NORMAL_MAP`` to ``vec3(1.0, 0.5, 0.5)``.

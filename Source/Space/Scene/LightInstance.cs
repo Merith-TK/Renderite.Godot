@@ -6,6 +6,7 @@ public class LightInstance : AssetSceneInstance
 {
     public Rid LightRid;
     public RenderingServer.LightType Type = (RenderingServer.LightType)(-1);
+    public float Brightness;
     
     protected override void BaseOnGlobalTransformChanged(TransformNode obj)
     {

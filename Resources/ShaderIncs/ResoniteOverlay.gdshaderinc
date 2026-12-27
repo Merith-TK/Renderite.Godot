@@ -9,7 +9,14 @@ render_mode depth_test_disabled;
 
 uniform sampler2D _OverlaySceneDepth : hint_depth_texture, filter_nearest;
 
+// ZWRITE_MODE comes from ResoniteZWriteMode.gdshaderinc, which has to be included before this
+
+#if ZWRITE_MODE == 0
+// unity's first pass also writes depth where something else is in front, so the front pass always draws over it
+#define OverlayIsBehind false
+#else
 // small bias so surfaces that are in the depth buffer themselves don't count as behind
 #define OverlayIsBehind (FragmentDepth > SceneLinearDepth(_OverlaySceneDepth) + 0.0005)
+#endif
 
 #endif

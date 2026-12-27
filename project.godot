@@ -44,6 +44,17 @@ theme/default_font_multichannel_signed_distance_field=true
 3d_render/layer_1="Default"
 3d_render/layer_2="Private"
 
+[shader_globals]
+
+renderite_ambient_direction={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+renderite_main_light={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
 [xr]
 
 openxr/enabled=true

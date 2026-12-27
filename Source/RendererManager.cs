@@ -191,6 +191,7 @@ public partial class RendererManager : Node
                 activeOverlayRenderSpace.UpdateOverlayPositioning(activeRenderSpace.RootTransform);
             HeadOutputManager.Instance.Handle(submitData, activeRenderSpace);
             SkyboxManager.Apply(activeRenderSpace.SkyboxMaterialId);
+            GlobalLighting.Apply(activeRenderSpace);
         }
 
         if (submitData.outputState is not null)

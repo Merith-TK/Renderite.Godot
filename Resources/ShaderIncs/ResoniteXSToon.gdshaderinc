@@ -5,10 +5,10 @@
 // (ramp diffuse, shadow rim, GGX specular, rim light, subsurface scattering, lit outlines) and godot does the indirect
 // lighting: its ambient stands in for XSToon's light probe color (ShadeSH9), and its reflections for the PBR reflection
 // probe sampling (METALLIC/ROUGHNESS are set to match). Differences:
-// - XSToon blends the light direction with the light probes' dominant direction, and fakes a light from the probes when
-//   there's no realtime light. Here only actual lights are used (with no lights, the surface is just ambient lit)
+// - lights are bent towards the ambient light, but only directional ones. without a directional light, the ambient light is
+//   used as one for the diffuse part, but not for the rim, specular and subsurface terms
 // - the shadow rim only darkens the direct diffuse light, not the ambient
-// - the ambient part of reflections and the matcap is darkened by the average of the ramp, not its value for the light
+// - the ambient part of reflections and the matcap is darkened by the main light's ramp, but not by its shadows
 // - the rim's environment tint (_RimCubemapTint) has no environment sample
 //
 // Define before including (from the shader variant files):
@@ -161,6 +161,11 @@ uniform float _FadeDither = 0.0;
 uniform float _FadeDitherDistance = 0.0;
 #endif
 
+// see GlobalLighting.cs, both are in world space. w of the main light is 0 if there's no directional light
+global uniform vec3 renderite_ambient_direction;
+global uniform vec4 renderite_main_light;
+varying vec3 xsAmbientDirection; // in view space
+
 const vec3 XS_GRAYSCALE = vec3(0.2125, 0.7154, 0.0721);
 
 // fragment -> light
@@ -170,10 +175,9 @@ varying float xsRampMask;
 varying float xsThickness;
 varying vec3 xsOcclusion;
 varying vec3 xsMatcap;
-varying vec3 xsDiffuseShare; // the part of ALBEDO that isn't the matcap
 varying float xsRoughness;   // XSToon's remapped roughness (metallicSmoothness.w)
 
-#define XSUV(set) (int(set) == 0 ? UV : UV2)
+#define XSUV(set) (int(set) == 0 ? xsUv : xsUv2)
 
 float XSDither8x8Bayer(int x, int y)
 {
@@ -189,6 +193,7 @@ float XSDither8x8Bayer(int x, int y)
     return dither[y * 8 + x] / 64.0;
 }
 
+// y points up like in unity
 float XSCalcDither(vec2 pixel)
 {
     ivec2 p = ivec2(mod(floor(pixel), 8.0));
@@ -224,6 +229,8 @@ void vertex()
 
 void fragment()
 {
+    vec2 xsUv = UV;
+    vec2 xsUv2 = UV2;
     // culling (and the outline pass keeping only the hull's back faces, like unity's reversed outline triangles)
     int cullMode = XSCullMode;
 #ifndef XS_WIREFRAME
@@ -241,6 +248,17 @@ void fragment()
     // unity draws two edges of each triangle as lines, sqrt(2) pixels wide with antialiasing. they reach into the
     // neighboring triangle, so both sides draw their half here
     if (min(lineDistances.x, min(lineDistances.y, lineDistances.z)) > 1.4) discard;
+    // lines have no back side in unity
+    if (!FRONT_FACING) NORMAL = -NORMAL;
+    // the texture is sampled on the line itself, which often runs along edges in it. the offset is in pixels
+    vec3 b = wireframeBarycentric;
+    vec3 bx = dFdx(b);
+    vec3 by = dFdy(b);
+    int nearest = lineDistances.x < lineDistances.y ? (lineDistances.x < lineDistances.z ? 0 : 2) : (lineDistances.y < lineDistances.z ? 1 : 2);
+    vec2 gradient = vec2(bx[nearest], by[nearest]);
+    vec2 toLine = -b[nearest] * gradient / max(dot(gradient, gradient), 1e-12);
+    xsUv += dFdx(UV) * toLine.x + dFdy(UV) * toLine.y;
+    xsUv2 += dFdx(UV2) * toLine.x + dFdy(UV2) * toLine.y;
 #endif
 
     vec4 albedo = SampleTexture(MainTex, XSUV(_UVSetAlbedo) * _MainTex_ST.xy + _MainTex_ST.zw) * _Color;
@@ -259,7 +277,7 @@ void fragment()
     xsRoughness = roughness * (1.7 - 0.7 * roughness);
 
 #ifdef XS_NORMAL_MAP
-    SetNormalMap(UnpackScaleNormal(SampleTexture(BumpMap, XSUV(_UVSetNormal) * _BumpMap_ST.xy + _BumpMap_ST.zw), _BumpScale));
+    NORMAL = TangentToViewNormal(UnpackScaleNormal(SampleTexture(BumpMap, XSUV(_UVSetNormal) * _BumpMap_ST.xy + _BumpMap_ST.zw), _BumpScale));
 #endif
 
     vec3 diffuseColor = mix(vec3(dot(albedo.rgb, XS_GRAYSCALE)), albedo.rgb, _Saturation);
@@ -283,11 +301,16 @@ void fragment()
     xsOcclusion = vec3(1.0);
 #endif
 
-    // reflections and the matcap are darkened by the ramp for rough surfaces. the light isn't known here, so the ambient part
-    // uses the average of the ramp
-    vec3 ambientRamp = vec3(0.0);
-    for (int i = 0; i < 4; i++) ambientRamp += SampleTextureLod(Ramp, vec2(float(i) * 0.25 + 0.125, xsRampMask), 0.0).rgb * 0.25;
-    ambientRamp = mix(vec3(1.0), ambientRamp, xsRoughness);
+    // unity bends all lights towards the ambient light (calcLightDir)
+    xsAmbientDirection = (VIEW_MATRIX * vec4(renderite_ambient_direction, 0.0)).xyz;
+    vec3 mainLight = renderite_ambient_direction + renderite_main_light.xyz;
+    if (length(mainLight) < 0.1 && renderite_main_light.w == 0.0) mainLight = UnitySpace(vec3(1.0));
+    // the ramp of the main light, not including its shadow. it also darkens reflections and the matcap for rough surfaces
+    float mainNdl = dot(NORMAL, (VIEW_MATRIX * vec4(normalize(mainLight), 0.0)).xyz);
+    vec3 mainRamp = SampleTextureLod(Ramp, vec2(mainNdl * 0.5 + 0.5, xsRampMask), 0.0).rgb;
+    vec3 ambientRamp = mix(vec3(1.0), mainRamp, xsRoughness);
+    // without a directional light, unity uses 60% of the ambient light as the main light (calcLightCol)
+    vec3 ambientDiffuse = renderite_main_light.w == 0.0 ? 0.4 + 0.6 * mainRamp : vec3(1.0);
 
     xsMatcap = vec3(0.0);
 #ifdef MATCAP
@@ -295,29 +318,26 @@ void fragment()
     METALLIC = 0.0;
     SPECULAR = 0.0;
     vec3 worldView = UnitySpace((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
-    vec3 worldNormal = UnitySpace((INV_VIEW_MATRIX * vec4(TangentToViewNormal(vec3(0.0, 0.0, 1.0)), 0.0)).xyz);
-#ifdef XS_NORMAL_MAP
-    worldNormal = UnitySpace((INV_VIEW_MATRIX * vec4(TangentToViewNormal(UnpackScaleNormal(SampleTexture(BumpMap, XSUV(_UVSetNormal) * _BumpMap_ST.xy + _BumpMap_ST.zw), _BumpScale)), 0.0)).xyz);
-#endif
+    vec3 worldNormal = UnitySpace((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
     vec2 matcapUv = XSMatcapSample(vec3(0.0, 1.0, 0.0), normalize(worldView), normalize(worldNormal));
     // UNITY_SPECCUBE_LOD_STEPS = 6
     xsMatcap = SampleTextureLod(Matcap, matcapUv, (1.0 - xsRoughness) * 6.0).rgb * _MatcapTint.rgb;
-    // the matcap is lit by the ambient light too. light() takes it out of the diffuse light again
-    ALBEDO = (xsAlbedo + xsMatcap * ambientRamp) * xsOcclusion;
-    xsDiffuseShare = xsAlbedo / max(xsAlbedo + xsMatcap * ambientRamp, vec3(1e-4));
+    // the matcap is lit by the ambient light too
+    ALBEDO = (xsAlbedo * ambientDiffuse + xsMatcap * ambientRamp) * xsOcclusion;
 #else
     // XSToon's reflection: probe * lerp(1, lerp(0.05, diffuse, metallic), pow(ndv, 0.05)). godot scales reflections
     // (see GodotReflection.gdshaderinc), so that's divided out, keeping ALBEDO * (1 - METALLIC) the same
     float xsNdv = max(abs(dot(NORMAL, VIEW)), 1e-3);
     float reflected, brdfScale;
     GodotReflectionF0(roughness, xsNdv, 0.05, reflected, brdfScale);
-    float diffusePart = max(1.0 - metallic, 0.01);
+    float averageDiffuse = dot(ambientDiffuse, vec3(1.0 / 3.0));
+    float diffusePart = max(1.0 - metallic, 0.01) * averageDiffuse;
     float averageRamp = dot(ambientRamp, vec3(1.0 / 3.0));
     float metallicPart = metallic * averageRamp / brdfScale;
     float fresnel = pow(xsNdv, 0.05);
     float dielectric = (0.05 * (1.0 - metallic) * fresnel + 1.0 - fresnel) * averageRamp / brdfScale;
-    ALBEDO = diffuseColor * xsOcclusion * (diffusePart + metallicPart);
     METALLIC = metallicPart / (diffusePart + metallicPart);
+    ALBEDO = diffuseColor * xsOcclusion * (diffusePart + metallicPart) * mix(ambientDiffuse / averageDiffuse, vec3(1.0), METALLIC);
     SPECULAR = sqrt(dielectric * dot(xsOcclusion, vec3(1.0 / 3.0)) / (1.0 - METALLIC) / 0.16);
 #endif
     ROUGHNESS = roughness;
@@ -341,6 +361,10 @@ void fragment()
     }
 #endif
 
+    // XSToon always uses the ambient light from above, for all normals. the bent normal is only used for the ambient light
+    TANGENT = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+    BENT_NORMAL_MAP = vec3(1.0, 0.5, 0.5);
+
     // calcAlpha
     float alpha = 1.0;
 #if defined(AlphaBlend) || defined(Transparent)
@@ -348,14 +372,14 @@ void fragment()
 #endif
 #if defined(AlphaToMask) && !defined(Masked)
     // mix of dithering and alpha blend
-    alpha = albedo.a - (XSCalcDither(FRAGCOORD.xy) * (1.0 - albedo.a) * 0.15);
+    alpha = albedo.a - (XSCalcDither(vec2(FRAGCOORD.x, VIEWPORT_SIZE.y - FRAGCOORD.y)) * (1.0 - albedo.a) * 0.15);
 #endif
 #if defined(AlphaToMask) && defined(Masked)
     alpha = saturate(SampleTexture(CutoutMask, UV).r + _Cutoff);
     alpha = mix(1.0 - alpha, alpha, albedo.a);
 #endif
 #ifdef Dithered
-    float dither = XSCalcDither(FRAGCOORD.xy);
+    float dither = XSCalcDither(vec2(FRAGCOORD.x, VIEWPORT_SIZE.y - FRAGCOORD.y));
     if (_FadeDither > 0.5)
     {
         vec3 worldPos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -398,7 +422,10 @@ void light()
     float attenuation = ATTENUATION;
     if (LIGHT_IS_DIRECTIONAL) attenuation = mix(attenuation, round(attenuation), _ShadowSharpness);
 
-    float ndl = dot(NORMAL, LIGHT);
+    // unity's direction isn't normalized for point and spot lights, so the ambient light matters less for them. that would
+    // need their distance
+    vec3 lightDir = LIGHT_IS_DIRECTIONAL ? normalize(LIGHT + xsAmbientDirection) : LIGHT;
+    float ndl = dot(NORMAL, lightDir);
 
 #ifdef XS_OUTLINE
     if (XSIsOutline)
@@ -408,10 +435,10 @@ void light()
     else // godot doesn't allow return in light()
 #endif
     {
-        vec3 halfVector = normalize(LIGHT + VIEW);
+        vec3 halfVector = normalize(lightDir + VIEW);
         float vdn = abs(dot(VIEW, NORMAL));
         float ndh = max(dot(NORMAL, halfVector), 0.0);
-        float ldh = max(dot(LIGHT, halfVector), 0.0);
+        float ldh = max(dot(lightDir, halfVector), 0.0);
 
         // ramp, the main directional light (unity's base pass) also shadows the ramp coordinate
         float remapRamp = ndl * 0.5 + 0.5;
@@ -423,12 +450,10 @@ void light()
         shadowRimIntensity = smoothstep(_ShadowRimRange - _ShadowRimSharpness, _ShadowRimRange + _ShadowRimSharpness, shadowRimIntensity);
         vec3 shadowRim = mix(vec3(1.0), _ShadowRim.rgb * mix(vec3(1.0), xsDiffuseColor, _ShadowRimAlbedoTint), shadowRimIntensity);
 
-        // diffuse, godot multiplies by ALBEDO and (1 - METALLIC) (XSToon's albedo darkening)
+        // diffuse
         vec3 diffuse = ramp * attenuation * lightCol * shadowRim;
-#ifdef MATCAP
-        diffuse *= xsDiffuseShare;
-#endif
-        DIFFUSE_LIGHT += diffuse;
+        // not in DIFFUSE_LIGHT, godot would multiply it with ALBEDO, which is only right for the ambient light
+        SPECULAR_LIGHT += diffuse * xsAlbedo * xsOcclusion;
 
         // rim light
         float rimIntensity = ndl < 0.0 ? 0.0 : saturate(1.0 - vdn) * pow(ndl, _RimThreshold);
@@ -459,7 +484,7 @@ void light()
         if (any(greaterThan(_SSColor.rgb, vec3(0.0))))
         {
             float ssAttenuation = saturate(attenuation * (ndl * 0.5 + 0.5));
-            vec3 h = normalize(LIGHT + NORMAL * _SSDistortion);
+            vec3 h = normalize(lightDir + NORMAL * _SSDistortion);
             float vdh = pow(saturate(dot(VIEW, -h)), _SSPower);
             vec3 i = _SSColor.rgb * vdh * ssAttenuation * _SSScale * xsThickness;
             result += max(vec3(0.0), lightCol * i * xsAlbedo);
