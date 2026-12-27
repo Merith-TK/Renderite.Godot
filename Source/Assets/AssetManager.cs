@@ -38,8 +38,6 @@ public class AssetManager
     public MaterialManager MaterialManager = new();
     public Dictionary<int, MeshAsset> Meshes = new();
     public TextureManager TextureManager = new();
-    //public AssetContainer Texture3Ds = new();
-    //public AssetContainer Cubemaps = new();
     //public AssetContainer RenderTextures = new();
 
     public MeshAsset GetMesh(int index)
@@ -136,6 +134,54 @@ public class AssetManager
                 {
                     TextureManager.Handle(unloadTexture2D);
                     PackerMemoryPool.Instance.Return(unloadTexture2D);
+                    break;
+                }
+            case SetCubemapFormat setCubemapFormat:
+                {
+                    TextureManager.Handle(setCubemapFormat);
+                    PackerMemoryPool.Instance.Return(setCubemapFormat);
+                    break;
+                }
+            case SetCubemapProperties setCubemapProperties:
+                {
+                    TextureManager.Handle(setCubemapProperties);
+                    PackerMemoryPool.Instance.Return(setCubemapProperties);
+                    break;
+                }
+            case SetCubemapData setCubemapData:
+                {
+                    TextureManager.Handle(setCubemapData);
+                    PackerMemoryPool.Instance.Return(setCubemapData);
+                    break;
+                }
+            case UnloadCubemap unloadCubemap:
+                {
+                    TextureManager.Handle(unloadCubemap);
+                    PackerMemoryPool.Instance.Return(unloadCubemap);
+                    break;
+                }
+            case SetTexture3DFormat setTexture3DFormat:
+                {
+                    TextureManager.Handle(setTexture3DFormat);
+                    PackerMemoryPool.Instance.Return(setTexture3DFormat);
+                    break;
+                }
+            case SetTexture3DProperties setTexture3DProperties:
+                {
+                    TextureManager.Handle(setTexture3DProperties);
+                    PackerMemoryPool.Instance.Return(setTexture3DProperties);
+                    break;
+                }
+            case SetTexture3DData setTexture3DData:
+                {
+                    TextureManager.Handle(setTexture3DData);
+                    PackerMemoryPool.Instance.Return(setTexture3DData);
+                    break;
+                }
+            case UnloadTexture3D unloadTexture3D:
+                {
+                    TextureManager.Handle(unloadTexture3D);
+                    PackerMemoryPool.Instance.Return(unloadTexture3D);
                     break;
                 }
         }
