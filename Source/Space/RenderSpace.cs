@@ -23,6 +23,7 @@ public partial class RenderSpace : Node3D
     public Quaternion OverridenRotation;
     public Vector3 OverridenScale;
     public int SkyboxMaterialId = -1;
+    public RenderSH2 AmbientLight;
     public readonly List<TransformNode> Nodes = [];
     public readonly SceneInstanceList<MeshInstance> Meshes;
     public readonly SceneInstanceList<SkinnedMeshInstance> SkinnedMeshes;
@@ -70,6 +71,7 @@ public partial class RenderSpace : Node3D
 
         OverridePosition = data.overrideViewPosition;
         SkyboxMaterialId = data.skyboxMaterialAssetId;
+        AmbientLight = data.ambientLight;
         OverridenPosition = data.overridenViewTransform.position.ToGodot();
         OverridenRotation = data.overridenViewTransform.rotation.ToGodot();
         OverridenScale = data.overridenViewTransform.scale.ToGodotLiteral();
@@ -170,6 +172,7 @@ public partial class RenderSpace : Node3D
                 light.LightRid = newRid;
                 light.InstanceValid = true;
             }
+            light.Brightness = state.color.ToGodotColor().Luminance * state.intensity;
             var lightRid = light.LightRid;
             //TODO: check for accuracy, some light settings don't exist in godot
             RenderingServer.LightSetColor(lightRid, state.color.ToGodotColor());
