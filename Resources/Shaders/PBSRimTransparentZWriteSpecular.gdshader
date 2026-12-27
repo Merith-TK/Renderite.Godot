@@ -6,7 +6,7 @@ render_mode depth_draw_always;
 #define PBS_SPECULAR
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
 
-uniform vec4 _RimColor = vec4(1.0, 0.0, 0.0, 1.0);
+uniform vec4 _RimColor : source_color = vec4(1.0, 0.0, 0.0, 1.0);
 uniform float _RimPower = 3.0;
 
 void fragment()

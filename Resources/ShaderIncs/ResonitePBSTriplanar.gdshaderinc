@@ -19,14 +19,14 @@ MapTexture2D(NormalMap)
 ColorTexture2DBlack(EmissionMap)
 MapTexture2DOne(OcclusionMap)
 
-uniform vec4 _Color = vec4(1.0);
+uniform vec4 _Color : source_color = vec4(1.0);
 uniform float _NormalScale = 1.0;
-uniform vec4 _EmissionColor = vec4(0.0);
+uniform vec4 _EmissionColor : source_color = vec4(0.0);
 uniform float _TriBlendPower = 4.0;
 
 #ifdef PBS_SPECULAR
 ColorTexture2DWhite(SpecularMap)
-uniform vec4 _SpecularColor = vec4(1.0, 1.0, 1.0, 0.5);
+uniform vec4 _SpecularColor : source_color = vec4(1.0, 1.0, 1.0, 0.5);
 #else
 MapTexture2DZero(MetallicMap)
 uniform float _Metallic = 0.0;

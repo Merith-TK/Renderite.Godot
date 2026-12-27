@@ -10,8 +10,8 @@
 
 uniform sampler2D _IntersectSceneDepth : hint_depth_texture, filter_nearest;
 
-uniform vec4 _IntersectColor = vec4(1.0);
-uniform vec4 _IntersectEmissionColor = vec4(1.0, 0.0, 0.0, 1.0);
+uniform vec4 _IntersectColor : source_color = vec4(1.0);
+uniform vec4 _IntersectEmissionColor : source_color = vec4(1.0, 0.0, 0.0, 1.0);
 uniform float _BeginTransitionStart = 0.0;
 uniform float _BeginTransitionEnd = 0.0;
 uniform float _EndTransitionStart = 0.1;

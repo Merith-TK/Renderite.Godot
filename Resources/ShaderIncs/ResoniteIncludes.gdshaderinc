@@ -34,7 +34,7 @@ float _SceneLinearDepth(float depthSample, vec2 screenUv, mat4 invProjectionMatr
 // otherwise the compressed ones are exact, so they're used instead
 #define _UnityRawFlags int(CUSTOM3.w + 0.5)
 #define UnityRawNormal ((_UnityRawFlags & 1) != 0 ? CUSTOM3.xyz : NORMAL * vec3(-1.0, 1.0, 1.0))
-#define UnityRawTangent ((_UnityRawFlags & 2) != 0 ? CUSTOM2 : vec4(TANGENT, sign(dot(BINORMAL, cross(NORMAL, TANGENT)))))
+#define UnityRawTangent ((_UnityRawFlags & 2) != 0 ? CUSTOM2 : vec4(TANGENT * vec3(-1.0, 1.0, 1.0), -sign(dot(BINORMAL, cross(NORMAL, TANGENT)))))
 
 #define SceneLinearDepth(depth) _SceneLinearDepth(texture(depth, SCREEN_UV).x, SCREEN_UV, INV_PROJECTION_MATRIX, VERTEX)
 #define FragmentDepth (-VERTEX.z)
