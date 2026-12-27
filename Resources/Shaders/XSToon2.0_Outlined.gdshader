@@ -4,4 +4,7 @@ shader_type spatial;
 #ifndef XS_OUTLINE
 #define XS_OUTLINE
 #endif
+#ifndef XS_BLEND_PROPERTY
+#define XS_BLEND_PROPERTY
+#endif
 #include "res://Resources/ShaderIncs/ResoniteXSToon.gdshaderinc"
