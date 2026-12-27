@@ -48,7 +48,7 @@ public class SceneInstance
         if (InstanceValid) RenderingServer.InstanceSetVisible(InstanceRid, Base.IsVisibleInTree());
     }
 
-    private void UpdateTransform()
+    protected virtual void UpdateTransform()
     { 
         RenderingServer.InstanceSetTransform(InstanceRid, Base.GlobalTransform);
     }

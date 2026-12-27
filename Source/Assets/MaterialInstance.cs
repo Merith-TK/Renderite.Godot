@@ -42,7 +42,30 @@ public class MaterialInstance
     /// <summary>
     /// As sent by the host, RenderPriority is what's left of it in godot
     /// </summary>
-    public int RenderQueue = -1;
+    public int RenderQueue
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            ShaderChanged?.Invoke(this);
+        }
+    } = -1;
+    /// <summary>
+    /// Set when a renderer with a sorting order uses this. unity sorts by that first, but godot by priority, so there
+    /// can't be one. MeshInstance uses the queue to sort the layers of a mesh instead
+    /// </summary>
+    public bool IgnorePriority
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            UpdatePassPriorities();
+        }
+    }
     public int RenderPriority
     {
         get;
@@ -275,7 +298,8 @@ public class MaterialInstance
         }
     }
     /// <summary>
-    /// Raised when the shader changes, so mesh renderers can switch meshes if MeshVariant changed
+    /// Raised when the shader or render queue changes, so mesh renderers can switch meshes if MeshVariant changed and sort
+    /// their layers again
     /// </summary>
     public event Action<MaterialInstance> ShaderChanged;
     public MeshVariant MeshVariant => Shader?.MeshVariant ?? MeshVariant.Default;
@@ -340,7 +364,7 @@ public class MaterialInstance
     private void UpdatePassPriorities()
     {
         var passes = AllMaterials.ToArray();
-        var first = Mathf.Min(RenderPriority, 128 - passes.Length);
+        var first = Mathf.Min(IgnorePriority ? 0 : RenderPriority, 128 - passes.Length);
         for (var i = 0; i < passes.Length; i++) RenderingServer.MaterialSetRenderPriority(passes[i], first + i);
     }
 

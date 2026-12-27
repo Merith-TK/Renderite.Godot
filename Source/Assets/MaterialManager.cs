@@ -286,8 +286,8 @@ public class MaterialManager
     public static void ApplyRenderQueue(MaterialInstance materialTarget, int queue)
     {
         var relative = queue >= 2500 ? queue - 3000 : queue - 2000;
-        materialTarget.RenderQueue = queue;
         materialTarget.RenderPriority = Mathf.Clamp(relative, -128, 127);
+        materialTarget.RenderQueue = queue;
     }
 
     /// <summary>

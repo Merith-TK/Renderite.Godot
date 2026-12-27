@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
+using Renderite.Godot.Source.Scene;
 using Renderite.Shared;
 using Renderite.Godot.Source.SharedMemory;
 using Cloudtoid.Interprocess;
@@ -157,6 +158,8 @@ public partial class RendererManager : Node
     private void HandleFrameUpdate(FrameSubmitData submitData)
     {
         LastFrameIndex = submitData.frameIndex;
+        MeshAsset.ApplyUploads();
+        MeshInstance.RefreshChanged();
 
         foreach (var id in Spaces.Keys)
         {

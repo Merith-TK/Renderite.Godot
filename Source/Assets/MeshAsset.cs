@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Godot;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.SharedMemory;
@@ -12,34 +14,92 @@ namespace Renderite.Godot.Source;
 
 public class MeshAsset
 {
-    public Rid AssetID { get; private set; }
-    public Transform3D[] Skin = [];
-    public int SurfaceCount => RenderingServer.MeshGetSurfaceCount(AssetID);
+    /// <summary>
+    /// Changes when the mesh is uploaded again
+    /// </summary>
+    public Rid AssetID => _content.Mesh;
+    public Transform3D[] Skin => _content.Skin;
+    public int SurfaceCount => _content.Formats.Count;
     public int BlendShapeCount => RenderingServer.MeshGetBlendShapeCount(AssetID);
 
+    /// <summary>
+    /// Raised on the main thread
+    /// </summary>
     public event Action MeshChanged = () => { };
 
-    public static MeshAsset Create()
+    /// <summary>
+    /// Everything that comes from one upload
+    /// </summary>
+    private class Content
     {
-        var asset = new MeshAsset
+        public readonly Rid Mesh;
+        public Content(Rid mesh) => Mesh = mesh;
+        public Transform3D[] Skin = [];
+        public Aabb Aabb;
+        //per surface, needed to rebuild them for the variant and layer meshes
+        public readonly List<RenderingServer.ArrayFormat> Formats = new();
+        public readonly List<RenderingServer.PrimitiveType> Primitives = new();
+        /// <summary>
+        /// Arrays of each surface with only the vertices it uses, or null, see KeepsArrays
+        /// </summary>
+        public Array[] Surfaces;
+        /// <summary>
+        /// See GetLayerMesh
+        /// </summary>
+        public readonly Dictionary<(MeshVariant variant, int surface), Rid> Layers = new();
+
+        public Array GetSurface(int surface) => Surfaces is null ? RenderingServer.MeshSurfaceGetArrays(Mesh, surface) : Surfaces[surface];
+
+        public void Free()
         {
-            AssetID = RenderingServer.MeshCreate(),
-        };
-        return asset;
+            if (Mesh != new Rid()) RenderingServer.FreeRid(Mesh);
+            foreach (var layer in Layers.Values) RenderingServer.FreeRid(layer);
+        }
     }
+    private Content _content = new(RenderingServer.MeshCreate());
+
+    //uploads happen on another thread. the new mesh is built completely before it replaces the old one between two frames,
+    //otherwise frames in between would show it half done
+    private Content _uploaded;
+    private volatile bool _unloaded;
+    private static readonly ConcurrentQueue<MeshAsset> Changed = new();
+
+    /// <summary>
+    /// Switches to the meshes that were uploaded since the last frame. Main thread only
+    /// </summary>
+    public static void ApplyUploads()
+    {
+        while (Changed.TryDequeue(out var asset)) asset.Apply();
+    }
+    private void Apply()
+    {
+        if (Interlocked.Exchange(ref _uploaded, null) is { } uploaded)
+        {
+            var old = _content;
+            _content = uploaded;
+            foreach (var (variant, mesh) in _variantMeshes) BuildVariantMesh(variant, mesh);
+            if (!_unloaded) MeshChanged.Invoke();
+            old.Free(); //nothing uses it anymore
+        }
+        if (_unloaded) Free();
+    }
+
+    public static MeshAsset Create() => new();
 
     public void Cleanup()
     {
-        if (AssetID != new Rid()) RenderingServer.FreeRid(AssetID);
+        _unloaded = true;
+        Changed.Enqueue(this);
+    }
+    private void Free()
+    {
+        if (AssetID == new Rid()) return;
+        _content.Free();
         foreach (var mesh in _variantMeshes.Values) RenderingServer.FreeRid(mesh);
         _variantMeshes.Clear();
-        Skin = null;
+        _content = new Content(default);
     }
 
-    //per surface upload info, needed to rebuild the surfaces for the variant meshes
-    private readonly List<RenderingServer.ArrayFormat> _surfaceFormats = new();
-    private readonly List<RenderingServer.PrimitiveType> _surfacePrimitives = new();
-    private Aabb _aabb;
     private readonly Dictionary<MeshVariant, Rid> _variantMeshes = new();
 
     /// <summary>
@@ -59,32 +119,104 @@ public class MeshAsset
         return mesh;
     }
 
-    private void BuildVariantMesh(MeshVariant variant, Rid mesh)
+    /// <summary>
+    /// Godot's limit. The layer meshes of GetLayerMesh aren't affected by it
+    /// </summary>
+    public const int MaxSurfaces = 256;
+    /// <summary>
+    /// Whether to keep the arrays in memory, so GetLayerMesh doesn't have to read them back from the graphics card. UI is small
+    /// and uploaded again whenever it changes
+    /// </summary>
+    private static bool KeepsArrays(int surfaces, int vertices) => surfaces > 1 && vertices <= 16384 || surfaces > MaxSurfaces;
+    //the variant that layers were requested for (as int, -1 for none), so later uploads can prepare them on their own thread
+    private volatile int _layerVariant = -1;
+
+    /// <summary>
+    /// A mesh with only one of the surfaces, for renderers that have to draw them in order (see MeshInstance). Only valid
+    /// until the mesh is uploaded again. Main thread only
+    /// </summary>
+    public Rid GetLayerMesh(MeshVariant variant, int surface)
     {
-        RenderingServer.MeshClear(mesh);
+        _layerVariant = (int)variant;
+        return GetLayerMesh(_content, variant, surface);
+    }
+    private static Rid GetLayerMesh(Content content, MeshVariant variant, int surface)
+    {
+        if (content.Layers.TryGetValue((variant, surface), out var mesh)) return mesh;
+        content.Layers[(variant, surface)] = mesh = RenderingServer.MeshCreate();
+        if (surface >= 0 && surface < content.Formats.Count) AddVariantSurface(content, variant, mesh, surface);
+        RenderingServer.MeshSetCustomAabb(mesh, content.Aabb);
+        return mesh;
+    }
+
+    /// <summary>
+    /// Copies a surface's vertices out of the arrays that all surfaces share
+    /// </summary>
+    private static Array[] SplitSurfaces(Array arrays, List<int[]> surfaces, RenderingServer.ArrayFormat format)
+    {
+        //converted once here, every access through godot's array copies all of it
+        var parts = new List<(int type, Func<int, int, Variant> slice)>();
+        for (var i = 0; i < (int)Mesh.ArrayType.Max; i++)
+        {
+            var type = (Mesh.ArrayType)i;
+            var value = arrays[i];
+            if (type is Mesh.ArrayType.Index || value.VariantType is Variant.Type.Nil) continue;
+            var stride = type switch
+            {
+                Mesh.ArrayType.Tangent => 4,
+                Mesh.ArrayType.Bones or Mesh.ArrayType.Weights => format.HasFlag(RenderingServer.ArrayFormat.FlagUse8BoneWeights) ? 8 : 4,
+                >= Mesh.ArrayType.Custom0 and <= Mesh.ArrayType.Custom3 => CustomStride(format, (int)(type - Mesh.ArrayType.Custom0)),
+                _ => 1,
+            };
+            switch (value.VariantType)
+            {
+                case Variant.Type.PackedVector3Array: { var data = value.AsVector3Array(); parts.Add((i, (start, count) => data.AsSpan(start, count).ToArray())); break; }
+                case Variant.Type.PackedVector2Array: { var data = value.AsVector2Array(); parts.Add((i, (start, count) => data.AsSpan(start, count).ToArray())); break; }
+                case Variant.Type.PackedColorArray: { var data = value.AsColorArray(); parts.Add((i, (start, count) => data.AsSpan(start, count).ToArray())); break; }
+                case Variant.Type.PackedInt32Array: { var data = value.AsInt32Array(); parts.Add((i, (start, count) => data.AsSpan(start * stride, count * stride).ToArray())); break; }
+                default: { var data = value.AsFloat32Array(); parts.Add((i, (start, count) => data.AsSpan(start * stride, count * stride).ToArray())); break; }
+            }
+        }
+        return surfaces.Select(indices =>
+        {
+            //the vertices of a surface are next to each other in practice, so there's no need to look at each one
+            var first = indices.Min();
+            var count = indices.Max() - first + 1;
+            var split = new Array();
+            split.Resize((int)Mesh.ArrayType.Max);
+            foreach (var (type, slice) in parts) split[type] = slice(first, count);
+            split[(int)Mesh.ArrayType.Index] = indices.Select(i => i - first).ToArray();
+            return split;
+        }).ToArray();
+    }
+
+    private static void AddVariantSurface(Content content, MeshVariant variant, Rid mesh, int surface)
+    {
         try
         {
-            var surfaceCount = Mathf.Min(RenderingServer.MeshGetSurfaceCount(AssetID), _surfaceFormats.Count);
-            for (var surface = 0; surface < surfaceCount; surface++)
-            {
-                var arrays = RenderingServer.MeshSurfaceGetArrays(AssetID, surface);
-                var format = _surfaceFormats[surface];
-                var primitive = _surfacePrimitives[surface];
-                var indices = arrays[(int)Mesh.ArrayType.Index].VariantType is Variant.Type.Nil
-                    ? null
-                    : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+            var arrays = content.GetSurface(surface);
+            var format = content.Formats[surface];
+            var primitive = content.Primitives[surface];
+            var indices = arrays[(int)Mesh.ArrayType.Index].VariantType is Variant.Type.Nil
+                ? null
+                : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
 
-                var built = BuildVariantSurface(variant, arrays, format, primitive, indices);
-                //surfaces the variant doesn't apply to are copied as is
-                if (built is null) RenderingServer.MeshAddSurfaceFromArrays(mesh, primitive, arrays, null, null, format);
-                else RenderingServer.MeshAddSurfaceFromArrays(mesh, RenderingServer.PrimitiveType.Triangles, built.Value.arrays, null, null, built.Value.format);
-            }
-            RenderingServer.MeshSetCustomAabb(mesh, _aabb);
+            var built = BuildVariantSurface(variant, arrays, format, primitive, indices);
+            //surfaces the variant doesn't apply to are copied as is
+            if (built is null) RenderingServer.MeshAddSurfaceFromArrays(mesh, primitive, arrays, null, null, format);
+            else RenderingServer.MeshAddSurfaceFromArrays(mesh, RenderingServer.PrimitiveType.Triangles, built.Value.arrays, null, null, built.Value.format);
         }
         catch (Exception e)
         {
             GD.Print($"{variant} mesh build error: {e}");
         }
+    }
+
+    private void BuildVariantMesh(MeshVariant variant, Rid mesh)
+    {
+        RenderingServer.MeshClear(mesh);
+        for (var surface = 0; surface < Mathf.Min(SurfaceCount, MaxSurfaces); surface++) AddVariantSurface(_content, variant, mesh, surface);
+        RenderingServer.MeshSetCustomAabb(mesh, _content.Aabb);
     }
 
     /// <summary>
@@ -269,9 +401,7 @@ public class MeshAsset
 
     public void Upload(MeshUploadData meshUploadData)
     {
-        RenderingServer.MeshClear(AssetID);
-        _surfaceFormats.Clear();
-        _surfacePrimitives.Clear();
+        var content = new Content(RenderingServer.MeshCreate());
 
         try
         {
@@ -753,26 +883,33 @@ public class MeshAsset
                 var arr = baseArray.Duplicate();
                 arr[(int)Mesh.ArrayType.Index] = indexList[i];
                 var type = typeList[i];
-                RenderingServer.MeshAddSurfaceFromArrays(AssetID, type, arr, null, null, form);
-                _surfaceFormats.Add(form);
-                _surfacePrimitives.Add(type);
+                if (i < MaxSurfaces) RenderingServer.MeshAddSurfaceFromArrays(content.Mesh, type, arr, null, null, form);
+                content.Formats.Add(form);
+                content.Primitives.Add(type);
             }
+            if (KeepsArrays(indexList.Count, vertCount))
+                content.Surfaces = SplitSurfaces(baseArray, indexList, form);
 
             end:
 
             var bindPoses = meshBuffer.GetBindPosesBuffer<RenderMatrix4x4>();
-            Skin = new Transform3D[bindPoses.Length];
-            for (var i = 0; i < bindPoses.Length; i++) Skin[i] = bindPoses[i].ToGodot();
+            content.Skin = new Transform3D[bindPoses.Length];
+            for (var i = 0; i < bindPoses.Length; i++) content.Skin[i] = bindPoses[i].ToGodot();
 
-            _aabb = meshUploadData.bounds.ToGodot();
-            RenderingServer.MeshSetCustomAabb(AssetID, _aabb);
-            foreach (var (variant, mesh) in _variantMeshes) BuildVariantMesh(variant, mesh);
+            content.Aabb = meshUploadData.bounds.ToGodot();
+            RenderingServer.MeshSetCustomAabb(content.Mesh, content.Aabb);
 
-            MeshChanged.Invoke();
+            if (_layerVariant >= 0 && content.Surfaces is not null)
+                for (var i = 0; i < content.Surfaces.Length; i++) GetLayerMesh(content, (MeshVariant)_layerVariant, i);
+
+            //replaces an earlier upload that wasn't shown yet
+            Interlocked.Exchange(ref _uploaded, content)?.Free();
+            Changed.Enqueue(this);
         }
         catch (Exception e)
         {
             GD.Print($"Mesh upload error: {e}");
+            content.Free();
         }
     }
 }
