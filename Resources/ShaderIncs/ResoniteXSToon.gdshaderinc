@@ -189,6 +189,7 @@ varying vec3 xsAmbientDirection; // in view space
 const vec3 XS_GRAYSCALE = vec3(0.2125, 0.7154, 0.0721);
 
 // fragment -> light
+varying vec3 xsVertexNormal; // to know how much shorter it gets by interpolating it
 varying vec3 xsDiffuseColor; // the texture color (for tints)
 varying vec3 xsAlbedo;       // the diffuse color after metallic darkening (subsurface scattering)
 varying float xsRampMask;
@@ -252,6 +253,10 @@ vec3 XSHighlights(vec3 normal, vec3 view, vec3 lightDir, vec3 lightCol, float at
     float ndl = dot(normal, lightDir);
     float vdn = abs(dot(view, normal));
     float ndh = max(dot(normal, halfVector), 0.0);
+#ifndef XS_NORMAL_MAP
+    // unity doesn't normalize the interpolated normal here, which matters for small highlights
+    ndh *= length(xsVertexNormal);
+#endif
     float ldh = max(dot(lightDir, halfVector), 0.0);
 
     // rim light
@@ -296,6 +301,7 @@ void vertex()
 #ifdef XS_WIREFRAME
     WireframeVertex
 #endif
+    xsVertexNormal = normalize(NORMAL);
 #ifdef XS_OUTLINE
     if (XSIsOutline)
     {
