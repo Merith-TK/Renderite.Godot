@@ -1,12 +1,12 @@
 shader_type spatial;
-render_mode unshaded, blend_premul_alpha, depth_draw_always;
+render_mode unshaded;
 
 // Port of Common/WireframeUnlitTransition.shader ("PlaneTransition/WireframeUnlit")
 // transitions from a wireframe to a textured surface along a plane.
 // unity uses 3 passes: a depth only pass, an alpha blended texture pass (Blend SrcAlpha OneMinusSrcAlpha), and an additive
-// wireframe pass (Blend One One). here they're combined into one premultiplied alpha pass, which gives the same result:
-//   out = texture.rgb * a + wire.rgb + dst * (1 - a)
-// the depth only pass is approximated by writing depth in this pass (depth_draw_always).
+// wireframe pass (Blend One One). it tags them as Transparent in the wrong place, so it's drawn like an opaque object and
+// the depth pass hides what's behind. here it's one opaque pass:
+//   out = texture.rgb * a + wire.rgb
 // see ResoniteWireframe.gdshaderinc for how the geometry shader is replaced
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
@@ -55,5 +55,4 @@ void fragment()
     vec3 wire = _FillColor.rgb * fillLerp + _LineColor.rgb * wireLerp * l;
 
     ALBEDO = texColor.rgb * textureAlpha + wire;
-    ALPHA = textureAlpha;
 }

@@ -2,7 +2,7 @@ shader_type sky;
 // Port of Skybox/ProceduralSkybox.shader ("ProceduralSky", unity's built in procedural skybox with a sun direction
 // property instead of the main light). Keywords: _SUNDISK_NONE, _SUNDISK_SIMPLE, _SUNDISK_HIGH_QUALITY (default).
 // This is a sky shader, RendererManager puts the active render space's skybox material on the WorldEnvironment's sky.
-// Unity computes the scattering per vertex of its skybox mesh and interpolates it, this does it per pixel (same formulas)
+// Unity computes the scattering per vertex of its skybox mesh and interpolates it, this does it per pixel (same formulas) except around the horizon
 
 uniform float _SunSize = 0.04;
 uniform vec4 _SunDirection = vec4(0.577, 0.577, 0.577, 0.0);
@@ -72,18 +72,17 @@ float getMiePhase(float eyeCos, float eyeCos2)
     return temp;
 }
 
-float calcSunSpot(vec3 vec1, vec3 vec2)
+float calcSunSpot(vec3 sun, vec3 ray)
 {
-    vec3 delta = vec1 - vec2;
+    vec3 delta = sun - ray;
     float dist = length(delta);
     float spot = 1.0 - smoothstep(0.0, _SunSize, dist);
     return kSunScale * spot * spot;
 }
 
-void sky()
+// the light scattered in (cIn) and let through (cOut) along a view direction
+void Scatter(vec3 eyeRay, vec3 sunDirection, out vec3 cIn, out vec3 cOut)
 {
-    vec3 sunDirection = _SunDirection.xyz;
-
     // unity's linear color space: COLOR_2_GAMMA converts the tint back to gamma
     vec3 kSkyTintInGammaSpace = pow(_SkyTint.rgb, vec3(1.0 / 2.2));
     vec3 kScatteringWavelength = mix(
@@ -97,11 +96,7 @@ void sky()
 
     vec3 cameraPos = vec3(0.0, kInnerRadius + kCameraHeight, 0.0);
 
-    // unity space direction (godot's world is mirrored on x)
-    vec3 eyeRay = normalize(EYEDIR * vec3(-1.0, 1.0, 1.0));
-
     float far = 0.0;
-    vec3 cIn, cOut;
 
     if (eyeRay.y >= 0.0)
     {
@@ -165,6 +160,29 @@ void sky()
         cIn = frontColor * (kInvWavelength * kKrESun + kKmESun);
         cOut = clamp(attenuate, 0.0, 1.0);
     }
+}
+
+// how far below the horizon unity's skybox mesh has its next row of vertices
+const float HORIZON_ROW = 0.05;
+
+void sky()
+{
+    vec3 sunDirection = _SunDirection.xyz;
+
+    // unity space direction (godot's world is mirrored on x)
+    vec3 eyeRay = normalize(EYEDIR * vec3(-1.0, 1.0, 1.0));
+
+    // unity computes this per vertex, so colors blend from the horizon to the row below it instead of changing abruptly
+    vec3 cIn, cOut;
+    if (eyeRay.y < 0.0 && eyeRay.y > -HORIZON_ROW)
+    {
+        vec3 horizonIn, horizonOut;
+        Scatter(normalize(vec3(eyeRay.x, 0.0, eyeRay.z)), sunDirection, horizonIn, horizonOut);
+        Scatter(normalize(vec3(eyeRay.x, -HORIZON_ROW, eyeRay.z)), sunDirection, cIn, cOut);
+        cIn = mix(horizonIn, cIn, -eyeRay.y / HORIZON_ROW);
+        cOut = mix(horizonOut, cOut, -eyeRay.y / HORIZON_ROW);
+    }
+    else Scatter(eyeRay, sunDirection, cIn, cOut);
 
     vec3 groundColor = _Exposure * (cIn + _GroundColor.rgb * cOut);
     vec3 skyColor = _Exposure * (cIn * getRayleighPhase(sunDirection, -eyeRay));

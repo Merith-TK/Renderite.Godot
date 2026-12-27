@@ -21,6 +21,7 @@ void fragment()
 #else
     vec2 size = _Resolution.xy;
 #endif
-    vec2 grabUv = round(SCREEN_UV * size) / size;
-    FilterOutput(GrabScreen(grabUv))
+    // unity's grab texture has V = 0 at the bottom, which changes where the blocks are when size isn't a whole number
+    vec2 grabUv = round(vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y) * size) / size;
+    FilterOutput(GrabScreen(vec2(grabUv.x, 1.0 - grabUv.y)))
 }

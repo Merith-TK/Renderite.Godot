@@ -7,7 +7,7 @@
 //
 // Lighting: unity's 1.0 shaders light per vertex (main directional light, ambient, and some vertex lights in Advanced),
 // the 2.0 / 3.0 ones are BlinnPhong surface shaders. Here every light is done per pixel in light(), and godot does the
-// ambient. Cubemap reflections (_Cube) sample nothing until cubemaps are uploaded.
+// ambient of the surface shaders. Cubemap reflections (_Cube) sample nothing until cubemaps are uploaded.
 //
 // Define before including, one of:
 // - FUR_BASIC: FurFX Basic (1.0)
@@ -30,6 +30,10 @@ render_mode depth_draw_always;
 #else
 // unity's vertex lighting doesn't receive shadows
 render_mode depth_draw_always, shadows_disabled;
+#endif
+#ifndef FUR_SURFACE
+// the 1.0 shaders only add unity's flat ambient color, which is black in Resonite
+render_mode ambient_light_disabled;
 #endif
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"

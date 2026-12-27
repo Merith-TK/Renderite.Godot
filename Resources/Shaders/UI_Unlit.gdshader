@@ -28,7 +28,7 @@ uniform sampler2D depthTexture : hint_depth_texture;
 DefineRectClip
 
 #ifdef TEXTURE_LERPCOLOR
-varying vec3 LerpColor;
+varying vec4 LerpColor;
 #endif
 
 void vertex() 
@@ -36,7 +36,7 @@ void vertex()
     StartRectClip
     
     #ifdef TEXTURE_LERPCOLOR
-    LerpColor = UnityRawTangent.xyz;
+    LerpColor = UnityRawTangent;
     #endif
 }
 
@@ -51,15 +51,15 @@ void fragment()
     
     #ifdef TEXTURE_LERPCOLOR
     float l = (color.r + color.g + color.b) * 0.3333333333;
-    vec4 lerpColor = lerp(COLOR, vec4(LerpColor,1.0), l);
+    vec4 lerpColor = lerp(COLOR, LerpColor, l) * _Tint;
 
     color = vec4(lerpColor.rgb, lerpColor.a * color.a);
     #else
-    color *= COLOR;
+    color *= COLOR * _Tint;
     #endif
     
     #if defined(_MASK_TEXTURE_MUL) || defined(_MASK_TEXTURE_CLIP)
-    vec4 mask = SampleTexture(MaskTex, UV);
+    vec4 mask = SampleSTTexture(MaskTex, UV * _MainTex_ST.xy + _MainTex_ST.zw);
 
     float mul = (mask.r + mask.g + mask.b) * 0.3333333 * mask.a;
 

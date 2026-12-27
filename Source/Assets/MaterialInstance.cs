@@ -73,7 +73,12 @@ public class MaterialInstance
             default:
             {
                 if (Mathf.IsEqualApprox(SourceBlendProp, 1))
-                    variant = Mathf.IsEqualApprox(DestinationBlendProp, 10) ? ShaderVariant.BlendModeTransparent : ShaderVariant.BlendModeAdditive;
+                    variant = DestinationBlendProp switch
+                    {
+                        0 => ShaderVariant.BlendModeOpaque,
+                        10 => ShaderVariant.BlendModeTransparent,
+                        _ => ShaderVariant.BlendModeAdditive,
+                    };
                 else if (Mathf.IsEqualApprox(SourceBlendProp, 5))
                     variant = ShaderVariant.BlendModeAlpha;
                 else

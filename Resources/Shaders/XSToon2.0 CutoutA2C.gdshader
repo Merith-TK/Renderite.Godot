@@ -6,4 +6,5 @@ shader_type spatial;
 #ifndef AlphaToMask
 #define AlphaToMask
 #endif
+#define XS_HDR_COLORS
 #include "res://Resources/ShaderIncs/ResoniteXSToon.gdshaderinc"

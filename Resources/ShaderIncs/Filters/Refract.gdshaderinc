@@ -31,7 +31,8 @@ void fragment()
     float refractStrength = mix(0.0, saturate(FilterDepthFade(screenUv)), vignettePos.x * vignettePos.y);
 
     // unity divides by the clip space w, which is the eye depth
-    vec2 grabUv = screenUv - (viewNormal.xy / FragmentDepth) * (_RefractionStrength * refractStrength);
+    // (V = 0 is at the top in SCREEN_UV and at the bottom in unity's grab texture, so y is negated)
+    vec2 grabUv = screenUv - (vec2(viewNormal.x, -viewNormal.y) / FragmentDepth) * (_RefractionStrength * refractStrength);
 
     // don't pull in things that are in front of the surface. unity compares the raw (reversed z) depth at the refracted
     // position against LinearEyeDepth(eye depth), which works out to about the fragment's own raw depth (near / depth),

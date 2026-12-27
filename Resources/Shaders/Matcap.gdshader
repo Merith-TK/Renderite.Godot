@@ -24,9 +24,8 @@ void fragment()
     n = TangentToViewNormal(UnpackScaleNormal(SampleSTTexture(NormalMap, UV), 1.0));
     #endif
 
-    // godot's view space is unity's with X flipped (see UnitySpace)
-    vec3 unityViewNormal = UnitySpace(n);
-    vec4 col = SampleTexture(MainTex, unityViewNormal.xy * 0.5 + 0.5);
+    // no UnitySpace here: X points to the right of the screen in both engines' view space
+    vec4 col = SampleTexture(MainTex, n.xy * 0.5 + 0.5);
 
     ALBEDO = col.rgb;
     SetAlpha(col.a);

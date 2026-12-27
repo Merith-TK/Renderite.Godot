@@ -3,7 +3,9 @@ shader_type spatial;
 // burned with scrolling static, lightened against a background color, tinted and multiplied by a pixel pattern
 render_mode cull_disabled, shadows_disabled;
 
+#define PBS_LIT
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 ColorTexture2DWhite(PlayerOnlyCamera)
 STData(PlayerOnlyCamera)
@@ -11,7 +13,8 @@ ColorTexture2DWhite(OverlayStatic)
 ColorTexture2DWhite(PixelTexture)
 uniform vec4 _ScrollSpeed = vec4(5.0, 2.0, 0.0, 0.0);
 uniform float _StaticStrength = 0.5;
-uniform vec4 _PlayerColour : source_color = vec4(0.0, 1.0, 0.006896496, 0.0);
+// HDR properties are linear in unity
+uniform vec4 _PlayerColour = vec4(0.0, 1.0, 0.006896496, 0.0);
 uniform float _GlitchTiling = 0.0;
 uniform float _Smoothness = 0.0;
 uniform vec4 _Backgroundcolour : source_color = vec4(0.4117647, 0.4117647, 0.4117647, 0.0);
@@ -36,8 +39,8 @@ void fragment()
 
     vec4 c = _PlayerColour * lightened * SampleTexture(PixelTexture, UV * _Resolution.xy);
 
-    ALBEDO = c.rgb;
     EMISSION = c.rgb;
-    ROUGHNESS = 1.0 - _Smoothness;
-    METALLIC = 0.0;
+    PBSKeepBackFaceNormal
+    PBSLighting l = PBSResolveLighting(c.rgb, vec4(0.0, 0.0, 0.0, _Smoothness));
+    PBSApplyLighting(l);
 }

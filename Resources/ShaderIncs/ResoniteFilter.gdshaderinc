@@ -97,7 +97,8 @@ vec4 FilterBlur(vec2 screenUv, vec2 uv, float depthFade)
         float angle = angleStep * float(n);
         vec2 offset = vec2(-cos(angle), sin(angle));
 #endif
-        c += GrabScreen(screenUv + offset * spread);
+        // y is negated because unity's grab texture has V = 0 at the bottom
+        c += GrabScreen(screenUv + vec2(offset.x, -offset.y) * spread);
     }
     return c / iterations;
 }

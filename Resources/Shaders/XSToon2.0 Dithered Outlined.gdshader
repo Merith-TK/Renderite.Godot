@@ -10,4 +10,5 @@ shader_type spatial;
 #ifndef XS_OUTLINE
 #define XS_OUTLINE
 #endif
+#define XS_HDR_COLORS
 #include "res://Resources/ShaderIncs/ResoniteXSToon.gdshaderinc"

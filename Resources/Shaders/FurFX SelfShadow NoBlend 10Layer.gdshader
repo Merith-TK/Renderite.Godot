@@ -1,6 +1,4 @@
 shader_type spatial;
-// Port of FurFX/Shaders/FurFX SelfShadow NoBlend 10Layer.shader ("FurFX/!Test Shaders/FurFX SelfShadow NoBlend 10 Layer"), see ResoniteFur.gdshaderinc
-// RENDERITE_PASSES _FurMultiplier 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.00
-#define FUR_SELFSHADOW
-#define FUR_NOBLEND
-#include "res://Resources/ShaderIncs/ResoniteFur.gdshaderinc"
+// Port of FurFX/Shaders/FurFX SelfShadow NoBlend 10Layer.shader ("FurFX/!Test Shaders/FurFX SelfShadow NoBlend 10 Layer")
+// Unity's shader only compiles for D3D9 and OpenGL, so Resonite has always shown its fallback, VertexLit, without any fur
+#include "res://Resources/ShaderIncs/ResoniteVertexLit.gdshaderinc"

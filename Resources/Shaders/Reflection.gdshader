@@ -24,11 +24,13 @@ uniform float _OffsetUnits = 0.0;
 
 void fragment()
 {
-    vec2 uv = SCREEN_UV;
+    // textures have V = 0 at the bottom
+    vec2 uv = vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y);
 
     #ifdef _NORMALMAP
     vec3 bump = UnpackScaleNormal(SampleSTTexture(NormalMap, UV), 1.0);
-    uv += bump.xy * _Distort;
+    // unity adds this before the perspective divide
+    uv += bump.xy * _Distort / FragmentDepth;
     #endif
 
     if (_stereoActiveEye >= 0.0)
