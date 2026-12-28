@@ -142,6 +142,11 @@ def make_cases():
     case("lit trail without lighting data", trails(**lit), sun)
     case("lights point", floor(), lights("point", [-1, 0.2, 0, 0, 0, 0, 1, 1, 0.3, 0.2, 1, 3, 30], [1, 0, 0.5, 0, 0, 0, 1, 0.2, 1, 0.3, 2, 2, 30], [0, 0.5, -1, 0, 0, 0, 1, 0.3, 0.4, 1, 1, 4, 30]))
     case("lights point turned", floor(), lights("point", [-1, 0.2, 0, 0, 0, 0, 1, 1, 0.3, 0.2, 1, 3, 30], [1, 0, 0.5, 0, 0, 0, 1, 0.2, 1, 0.3, 2, 2, 30], node="turned"))
+    for intensity in (0.5, 1, 1.5):
+        case(f"light point {intensity}", floor(), lights("point", [0, 0, 0, 0, 0, 0, 1, 0.8, 0.8, 0.8, intensity, 3, 30]))
+    case("light spot 60", floor(), lights("spot", [0, 1, 0, *euler(90, 0, 0), 0.8, 0.8, 0.8, 1, 5, 60]))
+    case("light spot 30", floor(), lights("spot", [0, 1.4, 0, *euler(90, 0, 0), 0.8, 0.8, 0.8, 1, 5, 30]))
+    case("light spot 120", floor(), lights("spot", [0, 0.2, 0, *euler(90, 0, 0), 0.8, 0.8, 0.8, 1, 5, 120]))
     case("lights spot", floor(), lights("spot", [-0.8, 1, 0, *euler(80, 0, 0), 1, 0.5, 0.2, 2, 5, 60], [1, 1.4, 0, *euler(60, -40, 0), 0.3, 0.6, 1, 2, 5, 40]))
     return cases
 
