@@ -3,6 +3,8 @@
   python tools/qa.py godot                 Renderite.Godot, also writes the draw list and measures flicker
   python tools/qa.py unity                 the default renderer through Steam, for reference pictures
   python tools/qa.py godot --world <url>   opens a world first (resrec:///...)
+  python tools/qa.py godot --world <url> --key Ctrl+Tab    switches to it, because the home opens later and is shown instead
+  python tools/qa.py godot --look 0,300    looks down before opening the dash, can be repeated
   python tools/qa.py godot --click 900,840 clicks there in the open dash and takes more pictures, can be repeated
 
 Results go to .qa/<time>-<renderer>/. The arguments for the game come from "Customize Run Instances" (main_run_args in
@@ -167,7 +169,15 @@ def run_godot(options):
     report = {}
     try:
         game.settle(4, options.timeout, minimum=20)
+        for keys in options.key:
+            game.send("key " + keys)
+            time.sleep(1)
+            game.settle(3, 30)
         game.send("shot world 1")
+        for i, movement in enumerate(options.look):
+            game.send("look " + movement.replace(",", " "))
+            time.sleep(1)
+            game.send(f"shot look{i + 1} 1")
         game.send("key Escape")
         time.sleep(2)
         game.settle(4, 40)
@@ -182,6 +192,7 @@ def run_godot(options):
             time.sleep(2)
             game.settle(3, 30)
             game.send(f"shot click{i + 1} {options.frames}")
+            game.send(f"draws click{i + 1}")
             report[f"flickerAfterClick{i + 1}"] = flicker(folder, f"click{i + 1}", options.frames)
             report[f"speedAfterClick{i + 1}"] = game.speed()
     finally:
@@ -310,6 +321,8 @@ if __name__ == "__main__":
     parser.add_argument("renderer", choices=["godot", "unity"])
     parser.add_argument("--world", help="address of a world to open")
     parser.add_argument("--click", action="append", default=[], metavar="X,Y", help="position in the 1600x900 window, godot only")
+    parser.add_argument("--key", action="append", default=[], metavar="KEYS", help="keys to press after loading, such as Ctrl+Tab to switch to the next loaded world, godot only")
+    parser.add_argument("--look", action="append", default=[], metavar="X,Y", help="mouse movement to look around in the world before opening the dash, takes a picture after each, godot only")
     parser.add_argument("--frames", type=int, default=12, help="consecutive pictures for the flicker check")
     parser.add_argument("--timeout", type=int, default=90, help="seconds to wait for loading")
     options = parser.parse_args()
