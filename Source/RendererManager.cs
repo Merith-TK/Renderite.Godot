@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.Scene;
+using Renderite.Godot.Source.Splats;
 using Renderite.Shared;
 using Renderite.Godot.Source.SharedMemory;
 using Cloudtoid.Interprocess;
@@ -182,6 +183,7 @@ public partial class RendererManager : Node
     {
         if (!_initFinalized) return;
         LodGroupInstance.UpdateAll(Spaces.Values, HeadOutputManager.Instance);
+        SplatDrawing.Update(Spaces.Values);
     }
 
     private void HandleFrameUpdate(FrameSubmitData submitData)

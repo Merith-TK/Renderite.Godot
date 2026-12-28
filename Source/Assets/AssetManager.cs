@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.SharedMemory;
+using Renderite.Godot.Source.Splats;
 using Renderite.Shared;
 using Array = Godot.Collections.Array;
 
@@ -47,6 +48,9 @@ public class AssetManager
         return Meshes.GetOrAdd(index, _ => MeshAsset.Create());
     }
 
+    private readonly ConcurrentDictionary<int, GaussianSplatAsset> _gaussianSplats = new();
+    public GaussianSplatAsset GetGaussianSplat(int index) => index < 0 ? null : _gaussianSplats.GetOrAdd(index, _ => new GaussianSplatAsset());
+
     public void HandleRenderCommand(RendererCommand command)
     {
         if (command is ShaderUpload or SetTexture2DData or SetCubemapData or SetTexture3DData) QaMode.CountUpload();
@@ -77,6 +81,27 @@ public class AssetManager
                     var index = meshUnload.assetId;
                     if (Meshes.TryRemove(index, out var mesh)) mesh.Cleanup();
                     PackerMemoryPool.Instance.Return(meshUnload);
+                    break;
+                }
+            case GaussianSplatUpload gaussianSplatUpload:
+                {
+                    QaMode.CountUpload();
+                    var changed = GetGaussianSplat(gaussianSplatUpload.assetId).Upload(gaussianSplatUpload);
+                    RendererManager.Instance.BackgroundMessagingManager.SendCommand(new GaussianSplatResult { assetId = gaussianSplatUpload.assetId, instanceChanged = changed });
+                    if (gaussianSplatUpload is GaussianSplatUploadRaw raw) PackerMemoryPool.Instance.Return(raw);
+                    if (gaussianSplatUpload is GaussianSplatUploadEncoded encoded) PackerMemoryPool.Instance.Return(encoded);
+                    break;
+                }
+            case UnloadGaussianSplat unloadGaussianSplat:
+                {
+                    if (_gaussianSplats.TryRemove(unloadGaussianSplat.assetId, out var splat)) splat.Unload();
+                    PackerMemoryPool.Instance.Return(unloadGaussianSplat);
+                    break;
+                }
+            case GaussianSplatConfig gaussianSplatConfig:
+                {
+                    //only limits how much unity sorts per frame, see SplatSorter
+                    PackerMemoryPool.Instance.Return(gaussianSplatConfig);
                     break;
                 }
             case ShaderUpload shaderUpload:

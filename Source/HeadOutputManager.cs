@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.Scene;
+using Renderite.Godot.Source.Splats;
 using Renderite.Shared;
 
 namespace Renderite.Godot.Source;
@@ -30,6 +31,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         _camera = new Camera3D { CullMask = CullMask };
         AddChild(_camera);
 
+        SplatCameras.SetCullMask(_camera.GetCameraRid(), CullMask);
 
         IsXR = XRServer.PrimaryInterface is not null;
 
@@ -40,6 +42,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
 
             _xrCamera = new XRCamera3D { CullMask = CullMask };
             _xrOrigin.AddChild(_xrCamera);
+            SplatCameras.SetCullMask(_xrCamera.GetCameraRid(), CullMask);
 
             _controllers.Add(new XRController3D
             {

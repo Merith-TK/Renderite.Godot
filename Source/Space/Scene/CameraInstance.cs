@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
+using Renderite.Godot.Source.Splats;
 using Renderite.Shared;
 using Environment = Godot.Environment;
 
@@ -53,6 +54,7 @@ public class CameraInstance : SceneInstance, ILodCamera
     private void UpdateCullMask()
     {
         RenderingServer.CameraSetCullMask(_camera, CullMask | _lodMask);
+        SplatCameras.SetCullMask(_camera, CullMask);
     }
 
     private uint _lodMask;
@@ -199,6 +201,7 @@ public class CameraInstance : SceneInstance, ILodCamera
         SetSelective([], []);
         UpdateBackdrops();
         base.Cleanup();
+        SplatCameras.Remove(_camera);
         RenderingServer.FreeRid(_camera);
         _environment = null;
     }
