@@ -20,7 +20,20 @@ public class MeshAsset
     public Rid AssetID => _content.Mesh;
     public Transform3D[] Skin => _content.Skin;
     public int SurfaceCount => _content.Formats.Count;
-    public int BlendShapeCount => RenderingServer.MeshGetBlendShapeCount(AssetID);
+    /// <summary>
+    /// Null if it has none
+    /// </summary>
+    public MeshBlendshapes Blendshapes => _content.Blendshapes;
+    /// <summary>
+    /// A copy that can be deformed, for a mesh with blendshapes. Main thread only
+    /// </summary>
+    public DeformedMesh CreateDeformedMesh(MeshVariant variant)
+    {
+        _deformedVariant = (int)variant;
+        return Blendshapes.Acquire(_content, variant);
+    }
+    //the last variant that was requested, so later uploads can prepare it on their own thread
+    private volatile int _deformedVariant;
 
     /// <summary>
     /// Raised on the main thread
@@ -30,7 +43,7 @@ public class MeshAsset
     /// <summary>
     /// Everything that comes from one upload
     /// </summary>
-    private class Content
+    private class Content : ISurfaceSource
     {
         public readonly Rid Mesh;
         public Content(Rid mesh) => Mesh = mesh;
@@ -48,13 +61,41 @@ public class MeshAsset
         /// </summary>
         public readonly Dictionary<(MeshVariant variant, int surface), Rid> Layers = new();
 
+        public MeshBlendshapes Blendshapes;
+        /// <summary>
+        /// The first vertex of each surface in the uploaded mesh. Only set with blendshapes
+        /// </summary>
+        public int[] SurfaceStarts;
+
+        int ISurfaceSource.SurfaceCount => Mathf.Min(Formats.Count, MaxSurfaces);
+        (Array, RenderingServer.ArrayFormat, RenderingServer.PrimitiveType, Func<int, int>) ISurfaceSource.GetSurface(int surface, MeshVariant variant)
+        {
+            var arrays = Surfaces[surface];
+            var start = SurfaceStarts[surface];
+            var indices = arrays[(int)global::Godot.Mesh.ArrayType.Index].AsInt32Array();
+            if (BuildVariantSurface(variant, arrays, Formats[surface], Primitives[surface], indices) is not { } built)
+                return (arrays, Formats[surface], Primitives[surface], i => start + i);
+            //every corner of the variant's triangles is a vertex of its own, and points become quads
+            Func<int, int> sources = variant is MeshVariant.Billboard ? i => start + indices[i / 4] : i => start + indices[i];
+            return (built.arrays, built.format, RenderingServer.PrimitiveType.Triangles, sources);
+        }
+
         public Array GetSurface(int surface) => Surfaces is null ? RenderingServer.MeshSurfaceGetArrays(Mesh, surface) : Surfaces[surface];
 
         public void Free()
         {
+            Blendshapes?.Free();
             if (Mesh != new Rid()) RenderingServer.FreeRid(Mesh);
             foreach (var layer in Layers.Values) RenderingServer.FreeRid(layer);
         }
+    }
+    public interface ISurfaceSource
+    {
+        int SurfaceCount { get; }
+        /// <summary>
+        /// A surface of a mesh variant, and for each of its vertices the one of the uploaded mesh it comes from
+        /// </summary>
+        (Array arrays, RenderingServer.ArrayFormat format, RenderingServer.PrimitiveType primitive, Func<int, int> sources) GetSurface(int surface, MeshVariant variant);
     }
     private Content _content = new(RenderingServer.MeshCreate());
 
@@ -400,15 +441,15 @@ public class MeshAsset
         return result;
     }
 
-    public void Upload(MeshUploadData meshUploadData)
+    public void Upload(MeshUploadData meshUploadData) =>
+        Upload(meshUploadData, meshUploadData.buffer.IsEmpty ? null : SharedMemoryAccessor.Instance.AccessSlice(meshUploadData.buffer));
+    public void Upload(MeshUploadData meshUploadData, IBackingMemoryBuffer data)
     {
         var content = new Content(RenderingServer.MeshCreate());
 
         try
         {
-            var meshBuffer = new MeshBuffer(meshUploadData);
-            if (!meshUploadData.buffer.IsEmpty)
-                meshBuffer.Data = SharedMemoryAccessor.Instance.AccessSlice(meshUploadData.buffer);
+            var meshBuffer = new MeshBuffer(meshUploadData) { Data = data };
 
             if (meshBuffer.SubmeshCount == 0)
             {
@@ -443,7 +484,6 @@ public class MeshAsset
             var usesUV7 = meshUploadData.vertexAttributes.Any(i => i.attribute is VertexAttributeType.UV7);
             var usesBones = boneWeightCount > 0;
 
-            var weightsPerVertex = usesBones && vertCount > 0 ? boneWeightCount / vertCount : 0;
             //var usesBoneWeights = meshUploadData.vertexAttributes.Any(i => i.attribute is VertexAttributeType.BoneWeights);
             //var usesBoneIndices = meshUploadData.vertexAttributes.Any(i => i.attribute is VertexAttributeType.BoneIndicies);
 
@@ -467,7 +507,10 @@ public class MeshAsset
             var weightList = new List<float>(usesBones ? vertCount * 8 : 0);
             var boneIndexList = new List<int>(usesBones ? vertCount * 8 : 0);
 
-            var use8Bones = weightsPerVertex > 4;
+            //every vertex can have a different number of weights
+            var boneCounts = usesBones ? meshBuffer.GetBoneCountsBuffer() : default;
+            var use8Bones = false;
+            foreach (var weights in boneCounts) use8Bones |= weights > 4;
 
             var vertexActions = new List<Action>();
 
@@ -747,11 +790,15 @@ public class MeshAsset
             {
                 var weightBuffer = meshBuffer.GetBoneWeightsBuffer();
                 var count = use8Bones ? 8 : 4;
-                for (var i = 0; i < weightBuffer.Length; i += weightsPerVertex)
+                var next = 0;
+                foreach (var weights in boneCounts)
                 {
-                    var selection = weightBuffer.Slice(i, count).ToArray();
-                    weightList.AddRange(selection.Select(j => j.weight));
-                    boneIndexList.AddRange(selection.Select(j => j.boneIndex));
+                    for (var i = 0; i < count; i++)
+                    {
+                        weightList.Add(i < weights ? weightBuffer[next + i].weight : 0f);
+                        boneIndexList.Add(i < weights ? weightBuffer[next + i].boneIndex : 0);
+                    }
+                    next += weights;
                 }
             }
 
@@ -877,19 +924,21 @@ public class MeshAsset
                 if (use8Bones) form |= RenderingServer.ArrayFormat.FlagUse8BoneWeights;
             }
 
-            //TODO blendshapes
+            content.Blendshapes = usesPosition ? MeshBlendshapes.Read(meshBuffer) : null;
+            if (KeepsArrays(indexList.Count, vertCount) || content.Blendshapes is not null)
+                content.Surfaces = SplitSurfaces(baseArray, indexList, form);
+            if (content.Blendshapes is not null) content.SurfaceStarts = indexList.Select(i => i.Min()).ToArray();
 
             for (var i = 0; i < indexList.Count; i++)
             {
-                var arr = baseArray.Duplicate();
-                arr[(int)Mesh.ArrayType.Index] = indexList[i];
+                //for blendshapes the vertices have to be split up anyway, and surfaces without unused ones are faster
+                var arr = content.Blendshapes is null ? baseArray.Duplicate() : content.Surfaces![i];
+                if (content.Blendshapes is null) arr[(int)Mesh.ArrayType.Index] = indexList[i];
                 var type = typeList[i];
                 if (i < MaxSurfaces) RenderingServer.MeshAddSurfaceFromArrays(content.Mesh, type, arr, null, null, form);
                 content.Formats.Add(form);
                 content.Primitives.Add(type);
             }
-            if (KeepsArrays(indexList.Count, vertCount))
-                content.Surfaces = SplitSurfaces(baseArray, indexList, form);
 
             end:
 
@@ -902,6 +951,8 @@ public class MeshAsset
 
             if (_layerVariant >= 0 && content.Surfaces is not null)
                 for (var i = 0; i < content.Surfaces.Length; i++) GetLayerMesh(content, (MeshVariant)_layerVariant, i);
+
+            content.Blendshapes?.Prepare(content, (MeshVariant)_deformedVariant);
 
             //replaces an earlier upload that wasn't shown yet
             Interlocked.Exchange(ref _uploaded, content)?.Free();

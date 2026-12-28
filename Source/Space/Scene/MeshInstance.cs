@@ -307,13 +307,15 @@ public class MeshInstance : AssetSceneInstance
         foreach (var layer in _layers) RenderingServer.InstanceSetVisible(layer, Base.IsVisibleInTree());
     }
 
+    protected virtual Rid GetBaseMesh(MeshVariant variant) => Mesh.GetVariantMesh(variant);
+
     /// <summary>
     /// Switches between the regular mesh and its variants, depending on the materials
     /// </summary>
     private void UpdateBase()
     {
         if (InstanceRid == NullRid) return;
-        var newBase = Mesh is null ? NullRid : Mesh.GetVariantMesh(MeshVariant);
+        var newBase = Mesh is null ? NullRid : GetBaseMesh(MeshVariant);
         if (_currentBase == newBase) return;
         _currentBase = newBase;
         RenderingServer.InstanceSetBase(InstanceRid, newBase);
