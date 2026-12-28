@@ -1,4 +1,5 @@
 using Godot;
+using Renderite.Godot.Source.Cameras;
 using Renderite.Shared;
 
 namespace Renderite.Godot.Source.Scene;
@@ -37,10 +38,16 @@ public class LightInstance : AssetSceneInstance
     //also used for the lights of LightsBufferInstance
     public static Rid Create(RenderingServer.LightType type) => type switch
     {
-        RenderingServer.LightType.Directional => RenderingServer.DirectionalLightCreate(),
+        RenderingServer.LightType.Directional => CreateDirectional(),
         RenderingServer.LightType.Spot => RenderingServer.SpotLightCreate(),
         _ => RenderingServer.OmniLightCreate(),
     };
+    private static Rid CreateDirectional()
+    {
+        var light = RenderingServer.DirectionalLightCreate();
+        RenderQuality.ApplyToDirectional(light);
+        return light;
+    }
     public static void SetColor(Rid light, RenderingServer.LightType type, Color color, float intensity, float range, float spotAngle)
     {
         //unity converts the color multiplied by the intensity to linear, so an intensity of 2 is 4.6 times as bright

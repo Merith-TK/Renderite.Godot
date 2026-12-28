@@ -18,7 +18,7 @@ public class SkinnedMeshInstance : MeshInstance
             Node = node;
             BoneIndex = bone;
             Manager = manager;
-            if (GodotObject.IsInstanceValid(Node)) Node.GlobalTransformChanged += NodeOnGlobalTransformChanged;
+            if (GodotObject.IsInstanceValid(Node) && !manager.IsCopy) Node.GlobalTransformChanged += NodeOnGlobalTransformChanged;
         }
         public void UpdateTransform()
         {
@@ -28,8 +28,9 @@ public class SkinnedMeshInstance : MeshInstance
             if (BoneIndex >= skin.Length) return;
             var skinValue = skin.ElementAtOrValue(BoneIndex, Transform3D.Identity);
             
+            if (Manager.IsCopy && Node is not null && !GodotObject.IsInstanceValid(Node)) return;
             if (Node is null) RenderingServer.SkeletonBoneSetTransform(Manager.SkeletonRid, BoneIndex, skinValue);
-            else RenderingServer.SkeletonBoneSetTransform(Manager.SkeletonRid, BoneIndex, (Manager.InverseGlobal * Node.GlobalTransform) * skinValue);
+            else RenderingServer.SkeletonBoneSetTransform(Manager.SkeletonRid, BoneIndex, (Manager.InverseGlobal * Manager.GetGlobalTransform(Node)) * skinValue);
         }
         private void NodeOnGlobalTransformChanged(TransformNode obj) => UpdateTransform();
         public void Cleanup()
@@ -97,7 +98,7 @@ public class SkinnedMeshInstance : MeshInstance
         {
             if (GodotObject.IsInstanceValid(_rootBone)) _rootBone.GlobalTransformChanged -= RootBoneOnGlobalTransformChanged;
             _rootBone = node;
-            if (_rootBone is not null) _rootBone.GlobalTransformChanged += RootBoneOnGlobalTransformChanged;
+            if (_rootBone is not null && !IsCopy) _rootBone.GlobalTransformChanged += RootBoneOnGlobalTransformChanged;
         }
         UpdateBounds();
     }
@@ -127,7 +128,7 @@ public class SkinnedMeshInstance : MeshInstance
         ReflectionProbes.Invalidate(this);
         var bounds = _bounds ?? new Aabb(); //an empty one resets it to the mesh's
         if (_bounds.HasValue && GodotObject.IsInstanceValid(_rootBone) && _rootBone != Base)
-            bounds = Base.GlobalTransform.AffineInverse() * _rootBone.GlobalTransform * bounds;
+            bounds = GlobalTransform.AffineInverse() * GetGlobalTransform(_rootBone) * bounds;
         if (!bounds.IsFinite()) bounds = new Aabb();
         RenderingServer.InstanceSetCustomAabb(InstanceRid, bounds);
         foreach (var layer in Layers) RenderingServer.InstanceSetCustomAabb(layer, bounds);
@@ -166,6 +167,7 @@ public class SkinnedMeshInstance : MeshInstance
     }
     protected override void BaseOnGlobalTransformChanged(TransformNode obj)
     {
+        if (IsCopy) return; //UpdateCopy does it
         base.BaseOnGlobalTransformChanged(obj);
         UpdateInverseGlobal();
         UpdateAllTransforms();
@@ -185,6 +187,7 @@ public class SkinnedMeshInstance : MeshInstance
     /// </summary>
     public void UpdateBlendShapes()
     {
+        _blendShapeVersion++;
         if (!InstanceValid) return;
         //most meshes are never deformed and don't need a copy
         if (_deformed is null)
@@ -222,7 +225,46 @@ public class SkinnedMeshInstance : MeshInstance
         _deformed?.Blendshapes.Release(_deformed);
         _deformed = null;
     }
-    private void UpdateInverseGlobal() => InverseGlobal = Base.GlobalTransform.AffineInverse();
+    private void UpdateInverseGlobal() => InverseGlobal = GlobalTransform.AffineInverse();
+
+    /// <summary>
+    /// The overrides that affect the bones. Others only move the bones' nodes, unity doesn't calculate the mesh again for them
+    /// </summary>
+    public readonly List<TransformOverrideInstance> TransformOverrides = [];
+    private bool HasBones => TrackedBones is { Length: > 0 };
+    protected override uint MovedContexts => HasBones ? TransformOverrides.Aggregate(0u, (sum, i) => sum | ViewContexts.Bit(i.Context)) : base.MovedContexts;
+    //with bones it doesn't matter where the renderer is
+    protected override Transform3D GlobalTransform => HasBones ? Base.GlobalTransform : base.GlobalTransform;
+    private Transform3D GetGlobalTransform(TransformNode node) =>
+        _bonesAreMoved ? node.GetGlobalTransform(CopyContext) : node.GlobalTransform;
+
+    private bool _bonesAreMoved;
+    private Bone[] _originalBones;
+    private int _blendShapeVersion;
+    private int _originalBlendShapeVersion = -1;
+    protected override MeshInstance CreateSame() => new SkinnedMeshInstance();
+    public override void UpdateCopy()
+    {
+        var original = (SkinnedMeshInstance)Original;
+        _bonesAreMoved = original.TransformOverrides.Any(i => i.Context == CopyContext);
+        if (_originalBones != original.TrackedBones)
+        {
+            _originalBones = original.TrackedBones;
+            foreach (var bone in TrackedBones ?? []) bone.Cleanup();
+            TrackedBones = _originalBones?.Select(i => new Bone(i.Node, i.BoneIndex, this)).ToArray();
+        }
+        base.UpdateCopy();
+        if (_originalBlendShapeVersion != original._blendShapeVersion)
+        {
+            _originalBlendShapeVersion = original._blendShapeVersion;
+            BlendShapeValues = original.BlendShapeValues;
+            UpdateBlendShapes();
+        }
+        UpdateInverseGlobal();
+        UpdateAllTransforms();
+        _bounds = original._bounds;
+        SetRootBone(original._rootBone);
+    }
 
     public override void Cleanup()
     {

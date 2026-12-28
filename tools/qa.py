@@ -264,6 +264,9 @@ def run_godot(options):
             game.send("look " + movement.replace(",", " "))
             time.sleep(1)
             game.send(f"shot look{i + 1} 1")
+        if options.wait:
+            time.sleep(options.wait)
+            game.send("shot later 1")
         if options.no_dash:
             report["speed"] = game.speed()
             return
@@ -391,6 +394,9 @@ def run_unity(options):
     for i, wait in enumerate(options.later):
         time.sleep(wait)
         window_picture(window).save(os.path.join(folder, f"later{i + 1}_00.png"))
+    if options.wait:
+        time.sleep(options.wait)
+        window_picture(window).save(os.path.join(folder, "later_00.png"))
     # Unity ignores key messages, so this has to be a real key press. never sent unless the game is in front
     if not options.no_dash and user32.GetForegroundWindow() != window:
         user32.SetForegroundWindow(window)
@@ -425,6 +431,7 @@ if __name__ == "__main__":
     parser.add_argument("--plugin", help="FrooxEngine plugin to load, for test content")
     parser.add_argument("--resolution", default="1600x900", help="size of the window, godot only. unity uses the one it had last time")
     parser.add_argument("--stereo", nargs="?", const="index_controller", metavar="CONTROLLER", help="tests VR without a headset: both eyes in the window, with made up controllers, godot only")
+    parser.add_argument("--wait", type=float, default=0, help="seconds to wait after the first picture of the world, then takes another one")
     parser.add_argument("--frames", type=int, default=12, help="consecutive pictures for the flicker check")
     parser.add_argument("--timeout", type=int, default=90, help="seconds to wait for loading")
     options = parser.parse_args()

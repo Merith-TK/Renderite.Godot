@@ -15,17 +15,21 @@ public static class SplatCameras
     private static bool _enabled;
 
     /// <summary>
-    /// Call this for every change of a cull mask that isn't just the default layer
+    /// ViewContexts calls this for every change of a cull mask
     /// </summary>
     public static void SetCullMask(Rid camera, uint mask)
     {
+        if (mask == TransformNode.DefaultMask && !Masks.ContainsKey(camera)) return;
+        if (Masks.TryGetValue(camera, out var old) && old == mask) return;
         Masks[camera] = mask;
         if (_enabled) Apply(camera, mask);
     }
     public static void Remove(Rid camera)
     {
         Masks.Remove(camera);
-        if (Effects.Remove(camera, out var effect)) effect.Free();
+        if (!Effects.Remove(camera, out var effect)) return;
+        RenderingServer.CameraSetCompositor(camera, new Rid());
+        effect.Free();
     }
     private static void Apply(Rid camera, uint mask)
     {

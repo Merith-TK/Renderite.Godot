@@ -38,24 +38,19 @@ public static class ProbeRenderer
     private class ProbeLodCamera : ILodCamera
     {
         public LodView? LodView => _current is not null && !_current.State.skyboxOnly && GodotObject.IsInstanceValid(_current.Node) && _current.Node.IsInsideTree()
-            ? new LodView(_current.Node.GlobalPosition, 1f, false, TransformNode.DefaultMask) : null;
+            ? new LodView(_current.Node.GlobalPosition, 1f, false, ViewContexts.GetCullMask(_cameras[0])) : null;
         public uint LodMask
         {
             get;
             set
             {
                 field = value;
-                if (_current is not null) UpdateCullMasks();
+                foreach (var camera in _cameras ?? []) ViewContexts.SetLodMask(camera, value);
             }
         }
     }
     private static readonly ProbeLodCamera LodCameraInstance = new();
     public static ILodCamera LodCamera => LodCameraInstance;
-    private static void UpdateCullMasks()
-    {
-        foreach (var camera in _cameras)
-            RenderingServer.CameraSetCullMask(camera, TransformNode.ProbeCameraMask | (_current.State.skyboxOnly ? 0 : TransformNode.DefaultMask | LodCameraInstance.LodMask));
-    }
 
     //+X, -X, +Y, -Y, +Z, -Z in unity's space, with the up directions of its cubemaps
     private static readonly Basis[] Directions = new (Vector3 forward, Vector3 up)[]
@@ -71,7 +66,11 @@ public static class ProbeRenderer
         _current = null;
         Jobs.Clear();
         foreach (var viewport in _viewports ?? []) RenderingServer.FreeRid(viewport);
-        foreach (var camera in _cameras ?? []) RenderingServer.FreeRid(camera);
+        foreach (var camera in _cameras ?? [])
+        {
+            ViewContexts.Remove(camera);
+            RenderingServer.FreeRid(camera);
+        }
         _viewports = _cameras = null;
         _scratch?.Free();
         _scratch = null;
@@ -128,15 +127,17 @@ public static class ProbeRenderer
         {
             RenderingServer.ViewportSetSize(_viewports[i], _current.Size, _current.Size);
             RenderingServer.CameraSetPerspective(_cameras[i], 90f, Mathf.Max(state.nearClip, 1e-3f), Mathf.Max(state.farClip, state.nearClip + 1e-3f));
+            ViewContexts.Set(_cameras[i], null, CullMask, true);
             RenderingServer.CameraSetEnvironment(_cameras[i], isColor ? _environment.GetRid() : new Rid());
         }
-        UpdateCullMasks();
         foreach (var node in _current.Excluded)
             if (GodotObject.IsInstanceValid(node)) node.IsExcluded = true;
         _facesDone = 0;
         _sliced = state.timeSlicingMode is ReflectionProbeTimeSlicingMode.IndividualFaces;
         RenderFaces();
     }
+
+    private static uint CullMask => TransformNode.ProbeCameraMask | (_current.State.skyboxOnly ? 0 : TransformNode.DefaultMask);
 
     private static void RenderFaces()
     {
@@ -162,6 +163,8 @@ public static class ProbeRenderer
     private static void Finish(ProbeCubemap result)
     {
         var job = _current;
+        if (_cameras is not null)
+            foreach (var camera in _cameras) ViewContexts.Set(camera, null, CullMask, false);
         _current = null;
         foreach (var node in job.Excluded)
             if (GodotObject.IsInstanceValid(node)) node.IsExcluded = false;

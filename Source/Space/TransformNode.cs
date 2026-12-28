@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Renderite.Godot.Source.Helpers;
+using Renderite.Godot.Source.Scene;
 using Renderite.Shared;
 
 namespace Renderite.Godot.Source;
@@ -31,6 +32,10 @@ public partial class TransformNode : Node3D
     /// cameras that only draw some objects have a bit of their own (CameraInstance), and draw them even if they're hidden
     /// </summary>
     public uint LayerMask { get; private set; } = DefaultMask;
+    /// <summary>
+    /// LayerMask without the exceptions for cameras that leave this out (ExcludeFrom)
+    /// </summary>
+    public uint FullLayerMask { get; private set; } = DefaultMask;
     public const uint DefaultMask = 1;
     public const uint OverlayMask = 2;
     /// <summary>
@@ -92,11 +97,29 @@ public partial class TransformNode : Node3D
         UpdateLayer();
     }
 
+    /// <summary>
+    /// Hides this node and its children from a camera that draws everything else
+    /// </summary>
+    /// <param name="exclusion">The camera's bit, see ViewContexts.Set</param>
+    public void ExcludeFrom(uint exclusion, bool excluded)
+    {
+        _exclusions = excluded ? _exclusions | exclusion : _exclusions & ~exclusion;
+        ViewContexts.SetHasExclusions(this, _exclusions != 0);
+        UpdateLayer();
+    }
+    private uint _exclusions;
+    private uint _exclusionsInTree;
+
+    /// <summary>
+    /// The transform from the host, relative to the parent
+    /// </summary>
+    public RenderTransform Pose { get; private set; } = new() { rotation = new RenderQuaternion(0, 0, 0, 1), scale = new RenderVector3(1, 1, 1) };
     private Vector3 _scaleSigns = Vector3.One;
     public void SetPose(RenderTransform pose)
     {
         //the matrix doesn't tell which axes are negative
         _scaleSigns = new Vector3(pose.scale.x < 0 ? -1 : 1, pose.scale.y < 0 ? -1 : 1, pose.scale.z < 0 ? -1 : 1);
+        Pose = pose;
         Transform = pose.ToGodot();
     }
     /// <summary>
@@ -127,26 +150,70 @@ public partial class TransformNode : Node3D
         }
     }
 
-    private void UpdateLayer()
+    private readonly List<TransformOverrideInstance> _overrides = [];
+    /// <summary>
+    /// Has to be called when an override of this node is added, changed or removed
+    /// </summary>
+    public void SetOverride(TransformOverrideInstance item, bool active)
+    {
+        if (!active) _overrides.Remove(item);
+        else if (!_overrides.Contains(item)) _overrides.Add(item);
+        UpdateLayer();
+    }
+    /// <summary>
+    /// The contexts in which this node or a parent is somewhere else, see ViewContexts.Bit
+    /// </summary>
+    public uint OverriddenContexts { get; private set; }
+    /// <summary>
+    /// Where this node is for the cameras of a context
+    /// </summary>
+    public Transform3D GetGlobalTransform(RenderingContext context)
+    {
+        if ((OverriddenContexts & ViewContexts.Bit(context)) == 0) return GlobalTransform;
+        var local = Transform;
+        foreach (var item in _overrides)
+        {
+            if (item.Context != context) continue;
+            local = item.Apply(Pose).ToGodot();
+            break;
+        }
+        return GetParent() switch
+        {
+            TransformNode parent => parent.GetGlobalTransform(context) * local,
+            Node3D parent => parent.GlobalTransform * local,
+            _ => local,
+        };
+    }
+
+    /// <param name="force">Whether to update the children even if nothing changed here</param>
+    public void UpdateLayer(bool force = false)
     {
         var parent = GetParent() as TransformNode;
         var layer = ForcedLayer ?? parent?.Layer;
         var cameras = ((parent?._cameraMask ?? 0) | _includedCameras) & ~_excludedCameras;
         var excluded = IsExcluded || (parent?._isExcludedInTree ?? false);
-        var mask = cameras | layer switch
+        var overridden = parent?.OverriddenContexts ?? 0;
+        foreach (var item in _overrides) overridden |= ViewContexts.Bit(item.Context);
+        var exclusions = (parent?._exclusionsInTree ?? 0) | _exclusions;
+        var fullMask = cameras | layer switch
         {
             LayerType.Hidden => 0,
             LayerType.Overlay => OverlayMask,
             _ => excluded ? ExcludedMask : IsPrivate ? PrivateMask : DefaultMask,
         };
-        if (layer == Layer && cameras == _cameraMask && excluded == _isExcludedInTree && mask == LayerMask) return;
+        var mask = exclusions == 0 ? fullMask : ViewContexts.Restrict(fullMask, ViewContexts.All, exclusions);
+        if (!force && layer == Layer && cameras == _cameraMask && excluded == _isExcludedInTree && mask == LayerMask && fullMask == FullLayerMask
+            && overridden == OverriddenContexts && exclusions == _exclusionsInTree) return;
         Layer = layer;
         _cameraMask = cameras;
         _isExcludedInTree = excluded;
         LayerMask = mask;
+        FullLayerMask = fullMask;
+        OverriddenContexts = overridden;
+        _exclusionsInTree = exclusions;
         LayerChanged.Invoke(this);
         foreach (var child in GetChildren())
-            if (child is TransformNode node) node.UpdateLayer();
+            if (child is TransformNode node) node.UpdateLayer(force);
     }
 
     public override void _Ready()
