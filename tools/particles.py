@@ -120,6 +120,8 @@ def make_cases():
     for i, name in enumerate(alignments[:4]):
         for node in NODES:
             case(f"mesh {name} {node}", points("mesh", mesh="wedge", alignment=i, node=node, material=material(blend="opaque", cull=2)))
+    case("mesh facing rolled", points("mesh", mesh="wedge", alignment=1, count=8, material=material(blend="opaque", cull=2)), camera=dict(position=[0.6, 1.2, -1.8], roll=35, fov=90))
+    case("mesh view rolled", points("mesh", mesh="wedge", alignment=0, count=8, material=material(blend="opaque", cull=2)), camera=dict(position=[0.6, 1.2, -1.8], roll=35, fov=90))
     case("mesh two submeshes", points("mesh", mesh="two", alignment=2, material=material(blend="opaque")), renderer("mesh", mesh="wedge", alignment=2, positions=[0, 0, 0], rotations=euler(0, 0, 0), sizes=[.3, .3, .3], colors=[1, 1, 1, 1]))
     for i, name in enumerate(["stretch", "tile", "distribute", "repeat"]):
         case(f"trail {name}", trails(textureMode=i))

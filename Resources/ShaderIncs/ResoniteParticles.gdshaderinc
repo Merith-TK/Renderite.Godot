@@ -84,25 +84,27 @@ vec2 ParticleFrame(vec2 uv, vec4 custom)
     return vec2(tile.x + uv.x, custom.z - 1.0 - tile.y + uv.y) / custom.yz;
 }
 
-// Right, up and forward of what the particle faces: the camera's plane, or its position without its roll
-mat3 ParticleFacing(vec3 center, mat4 inverseView, bool position)
+// Right, up and forward of what the particle faces: the camera's plane, or its position. Unity ignores the camera's roll for the second one,
+// by turning the particle around its Z axis (before its own rotation)
+mat3 ParticleFacing(vec3 center, mat4 inverseView, bool position, out mat3 roll)
 {
+    roll = mat3(1.0);
     vec3 right = normalize(inverseView[0].xyz);
     vec3 up = normalize(inverseView[1].xyz);
     vec3 forward = -normalize(inverseView[2].xyz);
     if (!position) return mat3(right, up, forward);
     vec3 level = cross(forward, vec3(0.0, 1.0, 0.0));
-    vec2 roll = vec2(1.0, 0.0);
     if (dot(level, level) > 1e-8)
     {
         level = normalize(level);
-        roll = vec2(dot(right, level), dot(right, cross(level, forward)));
+        float c = dot(right, level);
+        float s = dot(right, cross(level, forward));
+        roll = mat3(vec3(c, -s, 0.0), vec3(s, c, 0.0), vec3(0.0, 0.0, 1.0));
     }
     vec3 toParticle = center - inverseView[3].xyz;
     if (dot(toParticle, toParticle) > 1e-12) forward = normalize(toParticle);
     right = normalize(cross(forward, up));
-    up = cross(right, forward);
-    return mat3(right * roll.x - up * roll.y, up * roll.x + right * roll.y, forward);
+    return mat3(right, cross(right, forward), forward);
 }
 
 // Rotation and size of the instance
@@ -139,7 +141,8 @@ void ParticleBillboard(mat4 model, mat4 inverseView, mat4 projection, vec2 corne
     if (alignment == 4)
     {
         // stretched along its direction, with the front at the position
-        mat3 camera = ParticleFacing(center, inverseView, false);
+        mat3 roll;
+        mat3 camera = ParticleFacing(center, inverseView, false, roll);
         vec3 direction = inverse(ParticleNodeInverse()) * (rotationU[2] * PARTICLE_FLIP);
         direction = dot(direction, direction) > 0.0 ? normalize(direction) : direction;
         vec3 s = direction * camera;
@@ -160,9 +163,11 @@ void ParticleBillboard(mat4 model, mat4 inverseView, mat4 projection, vec2 corne
             float b = rotationU[1].y;
             float n = a * a + b * b;
             vec2 turn = n > 1e-10 ? vec2(b * b - a * a, 2.0 * a * b) / n : vec2(1.0, 0.0);
-            vec3 x = rotationU * vec3(turn.x, -turn.y, 0.0) * size.x;
-            vec3 y = rotationU * vec3(turn.y, turn.x, 0.0) * size.y;
-            mat3 facing = ParticleFacing(center, inverseView, alignment == 1);
+            mat3 roll;
+            mat3 facing = ParticleFacing(center, inverseView, alignment == 1, roll);
+            mat3 turned = rotationU * mat3(vec3(turn.x, -turn.y, 0.0), vec3(turn.y, turn.x, 0.0), vec3(0.0, 0.0, 1.0)) * roll;
+            vec3 x = turned[0] * size.x;
+            vec3 y = turned[1] * size.y;
             if (alignment == 1)
             {
                 // mirrored by (-1, -1, 1) on both sides
@@ -214,7 +219,9 @@ void ParticleMesh(mat4 model, mat4 inverseView, vec3 vertex, vec3 vertexNormal, 
     vec3 size;
     ParticleShape(linear, rotationU, size);
     vec3 scale = ParticleNodeScale();
-    mat3 facing = ParticleFacing(model[3].xyz, inverseView, alignment == 1);
+    mat3 roll;
+    mat3 facing = ParticleFacing(model[3].xyz, inverseView, alignment == 1, roll);
+    rotationU = rotationU * roll;
     offset = facing * (scale * (rotationU * (size * vertex * PARTICLE_FLIP)));
     normal = normalize(facing * (rotationU * (vertexNormal * PARTICLE_FLIP / size) / scale));
     tangent = normalize(facing * (scale * (rotationU * (size * vertexTangent * PARTICLE_FLIP))));
