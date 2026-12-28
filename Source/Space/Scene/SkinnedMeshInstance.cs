@@ -7,9 +7,6 @@ namespace Renderite.Godot.Source.Scene;
 
 public class SkinnedMeshInstance : MeshInstance
 {
-    //every layer would need its own skeleton and deformed mesh
-    protected override bool CanSplitLayers => false;
-
     public class Bone
     {
         public TransformNode Node;
@@ -62,7 +59,10 @@ public class SkinnedMeshInstance : MeshInstance
     {
         base.OnBaseChanged();
         //the base can switch to a variant or deformed mesh, make sure the skeleton follows
-        if (SkeletonRid != NullRid && Mesh is not null) RenderingServer.InstanceAttachSkeleton(InstanceRid, SkeletonRid);
+        if (SkeletonRid == NullRid || Mesh is null) return;
+        RenderingServer.InstanceAttachSkeleton(InstanceRid, SkeletonRid);
+        foreach (var layer in Layers) RenderingServer.InstanceAttachSkeleton(layer, SkeletonRid);
+        UpdateBounds();
     }
     protected override void OnMeshChanged()
     {
@@ -119,7 +119,9 @@ public class SkinnedMeshInstance : MeshInstance
         var bounds = _bounds ?? new Aabb(); //an empty one resets it to the mesh's
         if (_bounds.HasValue && GodotObject.IsInstanceValid(_rootBone) && _rootBone != Base)
             bounds = Base.GlobalTransform.AffineInverse() * _rootBone.GlobalTransform * bounds;
-        RenderingServer.InstanceSetCustomAabb(InstanceRid, bounds.IsFinite() ? bounds : new Aabb());
+        if (!bounds.IsFinite()) bounds = new Aabb();
+        RenderingServer.InstanceSetCustomAabb(InstanceRid, bounds);
+        foreach (var layer in Layers) RenderingServer.InstanceSetCustomAabb(layer, bounds);
     }
 
     /// <summary>
@@ -190,14 +192,21 @@ public class SkinnedMeshInstance : MeshInstance
 
     protected override Rid GetBaseMesh(MeshVariant variant)
     {
+        PrepareDeformed(variant, false);
+        return _deformed?.GetMesh(0) ?? base.GetBaseMesh(variant);
+    }
+    protected override Rid GetLayerMesh(MeshVariant variant, int surface)
+    {
+        PrepareDeformed(variant, true);
+        return _deformed?.GetMesh(surface) ?? base.GetLayerMesh(variant, surface);
+    }
+    private void PrepareDeformed(MeshVariant variant, bool split)
+    {
         //a new upload or another mesh has other blendshapes
-        if (_deformed is not null && (_deformed.Blendshapes != Mesh.Blendshapes || _deformed.Variant != variant)) ReleaseDeformed();
-        if (_deformed is null && IsDeformed(out _))
-        {
-            _deformed = Mesh.CreateDeformedMesh(variant);
-            SetFrameWeights();
-        }
-        return _deformed?.Mesh ?? base.GetBaseMesh(variant);
+        if (_deformed is not null && (_deformed.Blendshapes != Mesh.Blendshapes || _deformed.Kind != (variant, split))) ReleaseDeformed();
+        if (_deformed is not null || !IsDeformed(out _)) return;
+        _deformed = Mesh.CreateDeformedMesh(variant, split);
+        SetFrameWeights();
     }
     private void ReleaseDeformed()
     {

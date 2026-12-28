@@ -26,24 +26,29 @@ public class DeformedMesh
     private bool _freed;
 
     public MeshBlendshapes Blendshapes => _blendshapes;
-    public MeshVariant Variant { get; }
-    public Rid Mesh { get; }
+    /// <summary>
+    /// If it's split, each surface is in a mesh of its own, for renderers that have to draw them in order (see MeshInstance)
+    /// </summary>
+    public (MeshVariant variant, bool split) Kind { get; }
+    private readonly Rid[] _meshes;
+    public Rid GetMesh(int surface) => Kind.split ? _meshes[surface] : _meshes[0];
 
     /// <summary>
     /// Can be called on any thread
     /// </summary>
-    public DeformedMesh(MeshBlendshapes blendshapes, MeshAsset.ISurfaceSource source, MeshVariant variant)
+    public DeformedMesh(MeshBlendshapes blendshapes, MeshAsset.ISurfaceSource source, (MeshVariant variant, bool split) kind)
     {
         _blendshapes = blendshapes;
-        Variant = variant;
-        Mesh = RenderingServer.MeshCreate();
+        Kind = kind;
         _ = Pipeline.Value; //so the main thread doesn't have to wait for it later
         _weightsBuffer = CreateBuffer<float>(new float[Math.Max(blendshapes.FrameCount, 1)]);
-        _surfaces = new Surface[source.SurfaceCount];
+        _surfaces = new Surface[source.GetSurfaceCount(kind.split)];
+        _meshes = new Rid[kind.split ? _surfaces.Length : 1];
+        for (var i = 0; i < _meshes.Length; i++) _meshes[i] = RenderingServer.MeshCreate();
         for (var i = 0; i < _surfaces.Length; i++)
         {
-            var (arrays, format, primitive, sources) = source.GetSurface(i, variant);
-            RenderingServer.MeshAddSurfaceFromArrays(Mesh, primitive, arrays, null, null, format | RenderingServer.ArrayFormat.FlagUseStorageBuffer);
+            var (arrays, format, primitive, sources) = source.GetSurface(i, kind.variant);
+            RenderingServer.MeshAddSurfaceFromArrays(GetMesh(i), primitive, arrays, null, null, format | RenderingServer.ArrayFormat.FlagUseStorageBuffer);
             var moved = blendshapes.OffsetCount == 0 ? [] : blendshapes.GetMovedVertices(arrays, sources);
             if (moved.Length == 0) continue;
             var hasNormals = format.HasFlag(RenderingServer.ArrayFormat.FormatNormal);
@@ -120,7 +125,7 @@ public class DeformedMesh
                 Uniform(0, _blendshapes.OffsetsBuffer),
                 Uniform(1, _weightsBuffer),
                 Uniform(2, _surfaces[i].MovedVertices),
-                Uniform(3, RenderingServer.MeshSurfaceGetVertexBufferRdRid(Mesh, i)),
+                Uniform(3, RenderingServer.MeshSurfaceGetVertexBufferRdRid(GetMesh(i), Kind.split ? 0 : i)),
             ], Pipeline.Value.shader, 0);
         }
     }
@@ -153,7 +158,7 @@ public class DeformedMesh
             if (surface.MovedVertices.IsValid) device.FreeRid(surface.MovedVertices);
         }
         device.FreeRid(_weightsBuffer);
-        RenderingServer.FreeRid(Mesh);
+        foreach (var mesh in _meshes) RenderingServer.FreeRid(mesh);
     }
     public static void FreeBuffer(Rid buffer)
     {

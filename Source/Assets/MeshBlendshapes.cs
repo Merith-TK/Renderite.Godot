@@ -237,20 +237,20 @@ public class MeshBlendshapes
     /// <summary>
     /// Prepares the copy for the first renderer, called on the thread of the upload
     /// </summary>
-    public void Prepare(MeshAsset.ISurfaceSource source, MeshVariant variant) => _spare = new DeformedMesh(this, source, variant);
+    public void Prepare(MeshAsset.ISurfaceSource source, (MeshVariant, bool) kind) => _spare = new DeformedMesh(this, source, kind);
 
     /// <summary>
     /// A copy of the mesh that can be deformed. Freed with this, or earlier with Release. Main thread only
     /// </summary>
-    public DeformedMesh Acquire(MeshAsset.ISurfaceSource source, MeshVariant variant)
+    public DeformedMesh Acquire(MeshAsset.ISurfaceSource source, (MeshVariant, bool) kind)
     {
         var mesh = Interlocked.Exchange(ref _spare, null);
-        if (mesh is not null && mesh.Variant != variant)
+        if (mesh is not null && mesh.Kind != kind)
         {
             mesh.Free();
             mesh = null;
         }
-        mesh ??= new DeformedMesh(this, source, variant);
+        mesh ??= new DeformedMesh(this, source, kind);
         _meshes.Add(mesh);
         return mesh;
     }

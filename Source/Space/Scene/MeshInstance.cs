@@ -80,10 +80,12 @@ public class MeshInstance : AssetSceneInstance
 
     //godot sorts whole objects, so if the order of the surfaces matters each is drawn by an instance of its own
     private Rid[] _layers = [];
-    protected virtual bool CanSplitLayers => true;
-    private int LayerCount => Mesh is null || !CanSplitLayers ? 0 : Mathf.Max(Mesh.SurfaceCount, Materials.Length);
+    protected IReadOnlyList<Rid> Layers => _layers;
+    private int LayerCount => Mesh is null ? 0 : Mathf.Max(Mesh.SurfaceCount, Materials.Length);
     private bool NeedsLayers() => LayerCount > 1 && (IsOrdered || Materials.Count(IsTransparent) > 1);
-    private static bool IsTransparent(MaterialInstance material) => material is not null && (material.RenderQueue > 2500 || material.Type is MaterialRenderType.Transparent);
+    //godot also draws opaque materials that don't write depth with the transparent ones
+    private static bool IsTransparent(MaterialInstance material) => material is not null
+        && (material.RenderQueue > 2500 || material.Type is MaterialRenderType.Transparent || (material.Variant & ShaderVariant.ZWriteMask) is ShaderVariant.ZWriteOff);
 
     public void UpdateMaterials()
     {
@@ -146,11 +148,12 @@ public class MeshInstance : AssetSceneInstance
             {
                 var layer = order[position];
                 //materials beyond the last surface draw that one again, also like unity
-                RenderingServer.InstanceSetBase(_layers[layer], Mesh.GetLayerMesh(MeshVariant, Mathf.Min(layer, surfaces - 1)));
+                RenderingServer.InstanceSetBase(_layers[layer], GetLayerMesh(MeshVariant, Mathf.Min(layer, surfaces - 1)));
                 RenderingServer.InstanceSetSurfaceOverrideMaterial(_layers[layer], 0, materials.ElementAtOrDefault(layer));
                 RenderingServer.InstanceSetPivotData(_layers[layer], SortingOffset(position), !IsOrdered);
             }
         });
+        OnBaseChanged();
     }
     private void ClearLayers()
     {
@@ -308,6 +311,7 @@ public class MeshInstance : AssetSceneInstance
     }
 
     protected virtual Rid GetBaseMesh(MeshVariant variant) => Mesh.GetVariantMesh(variant);
+    protected virtual Rid GetLayerMesh(MeshVariant variant, int surface) => Mesh.GetLayerMesh(variant, surface);
 
     /// <summary>
     /// Switches between the regular mesh and its variants, depending on the materials
@@ -352,7 +356,7 @@ public class MeshInstance : AssetSceneInstance
 
     }
     /// <summary>
-    /// Called after the instance's base mesh changed (this resets surface overrides, blend shape weights, etc)
+    /// Called after the base mesh of the instance or its layers changed (this resets surface overrides, blend shape weights, etc)
     /// </summary>
     protected virtual void OnBaseChanged()
     {

@@ -27,13 +27,16 @@ public class MeshAsset
     /// <summary>
     /// A copy that can be deformed, for a mesh with blendshapes. Main thread only
     /// </summary>
-    public DeformedMesh CreateDeformedMesh(MeshVariant variant)
+    /// <param name="split">Whether each surface needs a mesh of its own, see DeformedMesh.GetMesh</param>
+    public DeformedMesh CreateDeformedMesh(MeshVariant variant, bool split)
     {
         _deformedVariant = (int)variant;
-        return Blendshapes.Acquire(_content, variant);
+        _deformedSplit = split;
+        return Blendshapes.Acquire(_content, (variant, split));
     }
-    //the last variant that was requested, so later uploads can prepare it on their own thread
+    //what was requested last, so later uploads can prepare it on their own thread
     private volatile int _deformedVariant;
+    private volatile bool _deformedSplit;
 
     /// <summary>
     /// Raised on the main thread
@@ -67,7 +70,7 @@ public class MeshAsset
         /// </summary>
         public int[] SurfaceStarts;
 
-        int ISurfaceSource.SurfaceCount => Mathf.Min(Formats.Count, MaxSurfaces);
+        int ISurfaceSource.GetSurfaceCount(bool split) => split ? Formats.Count : Mathf.Min(Formats.Count, MaxSurfaces);
         (Array, RenderingServer.ArrayFormat, RenderingServer.PrimitiveType, Func<int, int>) ISurfaceSource.GetSurface(int surface, MeshVariant variant)
         {
             var arrays = Surfaces[surface];
@@ -91,7 +94,8 @@ public class MeshAsset
     }
     public interface ISurfaceSource
     {
-        int SurfaceCount { get; }
+        /// <param name="split">Godot's limit doesn't apply if each surface gets a mesh of its own</param>
+        int GetSurfaceCount(bool split);
         /// <summary>
         /// A surface of a mesh variant, and for each of its vertices the one of the uploaded mesh it comes from
         /// </summary>
@@ -167,9 +171,9 @@ public class MeshAsset
     public Aabb Bounds => _content?.Aabb ?? new Aabb();
     /// <summary>
     /// Whether to keep the arrays in memory, so GetLayerMesh doesn't have to read them back from the graphics card. UI is small
-    /// and uploaded again whenever it changes
+    /// and uploaded again whenever it changes, and avatars often have several transparent surfaces
     /// </summary>
-    private static bool KeepsArrays(int surfaces, int vertices) => surfaces > 1 && vertices <= 16384 || surfaces > MaxSurfaces;
+    private static bool KeepsArrays(int surfaces, int vertices, bool skinned) => surfaces > 1 && (vertices <= 16384 || skinned) || surfaces > MaxSurfaces;
     //the variant that layers were requested for (as int, -1 for none), so later uploads can prepare them on their own thread
     private volatile int _layerVariant = -1;
 
@@ -925,7 +929,7 @@ public class MeshAsset
             }
 
             content.Blendshapes = usesPosition ? MeshBlendshapes.Read(meshBuffer) : null;
-            if (KeepsArrays(indexList.Count, vertCount) || content.Blendshapes is not null)
+            if (KeepsArrays(indexList.Count, vertCount, boneCount > 0) || content.Blendshapes is not null)
                 content.Surfaces = SplitSurfaces(baseArray, indexList, form);
             if (content.Blendshapes is not null) content.SurfaceStarts = indexList.Select(i => i.Min()).ToArray();
 
@@ -952,7 +956,7 @@ public class MeshAsset
             if (_layerVariant >= 0 && content.Surfaces is not null)
                 for (var i = 0; i < content.Surfaces.Length; i++) GetLayerMesh(content, (MeshVariant)_layerVariant, i);
 
-            content.Blendshapes?.Prepare(content, (MeshVariant)_deformedVariant);
+            content.Blendshapes?.Prepare(content, ((MeshVariant)_deformedVariant, _deformedSplit));
 
             //replaces an earlier upload that wasn't shown yet
             Interlocked.Exchange(ref _uploaded, content)?.Free();
