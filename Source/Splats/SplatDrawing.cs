@@ -131,10 +131,12 @@ public static class SplatDrawing
 
         if (Current.Count == 0)
         {
+            //large clouds need a lot of memory and marks change shaders, that shouldn't happen every time one is hidden for a moment
+            if (!SplatCameras.Enabled || ++_framesWithout < 600) return;
+            //the effects also clean up the marks, so they're needed until there are none
+            if (!SplatMarks.Set(false)) return;
             SplatCameras.SetEnabled(false);
-            //large clouds need a lot of memory, but it shouldn't be allocated again every time one is hidden for a moment
-            if (_buffers is null || ++_framesWithout < 600) return;
-            _buffers.Free();
+            _buffers?.Free();
             _buffers = null;
             return;
         }
@@ -153,7 +155,6 @@ public static class SplatDrawing
                 GD.PrintErr($"Can't draw {largest} gaussian splats: {ex.Message}");
                 _tooMany = largest;
                 Current.Clear();
-                SplatCameras.SetEnabled(false);
                 return;
             }
         }
@@ -164,6 +165,7 @@ public static class SplatDrawing
                 new RDTextureView(), [new byte[4]]);
         }
         SplatCameras.SetEnabled(true);
+        SplatMarks.Set(true);
     }
 
     private static readonly StringName Context = "gaussian_splats", TextureName = "color";
@@ -174,33 +176,36 @@ public static class SplatDrawing
     /// </summary>
     public static void Draw(RenderData renderData, uint cullMask)
     {
-        if (_buffers is null || renderData.GetRenderSceneBuffers() is not RenderSceneBuffersRD target) return;
+        if (renderData.GetRenderSceneBuffers() is not RenderSceneBuffersRD target) return;
         var scene = renderData.GetRenderSceneData();
         var size = target.GetInternalSize();
         if (size.X <= 0 || size.Y <= 0) return;
         var camera = scene.GetCamTransform();
-        var drawn = Current.Where(i => (i.LayerMask & cullMask) != 0 && i.Transform.IsFinite() && i.Transform.Basis.Determinant() != 0f)
+        var drawn = _buffers is null ? [] : Current.Where(i => (i.LayerMask & cullMask) != 0 && i.Transform.IsFinite() && i.Transform.Basis.Determinant() != 0f)
             .OrderBy(i => -(i.Transform.Origin - camera.Origin).Dot(camera.Basis.Z)).ToArray();
-        if (drawn.Length == 0) return;
 
         var device = SplatShaders.Device;
         var views = target.GetViewCount();
         var multisampled = target.GetMsaa3D() is not RenderingServer.ViewportMsaa.Disabled;
-        target.CreateTexture(Context, TextureName, Format, (uint)(Device.TextureUsageBits.ColorAttachmentBit | Device.TextureUsageBits.SamplingBit),
+        if (drawn.Length > 0) target.CreateTexture(Context, TextureName, Format, (uint)(Device.TextureUsageBits.ColorAttachmentBit | Device.TextureUsageBits.SamplingBit),
             Device.TextureSamples.Samples1, size, views, 1, true, false);
         for (var view = 0u; view < views; view++)
         {
-            var texture = target.GetTextureSlice(Context, TextureName, view, 0, 1, 1);
-            var framebuffer = FramebufferCacheRD.GetCacheMultipass([texture, target.GetDepthLayer(view)], [], 1);
-            var projection = scene.GetViewProjection(view); //already converted for vulkan and godot's depth
-            var first = true;
-            foreach (var splats in drawn)
+            var texture = _placeholder; //transparent, for cameras without splats that only have to remove the marks
+            if (drawn.Length > 0)
             {
-                DrawOne(splats, camera, projection, size, framebuffer, first);
-                first = false;
+                texture = target.GetTextureSlice(Context, TextureName, view, 0, 1, 1);
+                var framebuffer = FramebufferCacheRD.GetCacheMultipass([texture, target.GetDepthLayer(view)], [], 1);
+                var projection = scene.GetViewProjection(view); //already converted for vulkan and godot's depth
+                var first = true;
+                foreach (var splats in drawn)
+                {
+                    DrawOne(splats, camera, projection, size, framebuffer, first);
+                    first = false;
+                }
             }
 
-            var result = FramebufferCacheRD.GetCacheMultipass([target.GetColorLayer(view, multisampled)], [], 1);
+            var result = FramebufferCacheRD.GetCacheMultipass([target.GetColorLayer(view, multisampled), target.GetDepthLayer(view, multisampled)], [], 1);
             var list = device.DrawListBegin(result, Device.DrawFlags.DefaultAll);
             device.DrawListBindRenderPipeline(list, GetPipeline(CompositePipelines, result, CompositeShader.Value, false));
             device.DrawListBindUniformSet(list, UniformSetCacheRD.GetCache(CompositeShader.Value, 0, [SplatShaders.Uniform(0, _sampler, texture)]), 0);
@@ -258,7 +263,8 @@ public static class SplatDrawing
         device.DrawListEnd();
     }
 
-    /// <param name="underneath">Blends behind what's already there and tests the depth, otherwise on top without testing</param>
+    /// <param name="underneath">Blends behind what's already there and tests the depth, otherwise on top of everything without a
+    /// mark, and removes the marks</param>
     private static Rid GetPipeline(Dictionary<long, Rid> pipelines, Rid framebuffer, Rid shader, bool underneath)
     {
         var device = SplatShaders.Device;
@@ -278,6 +284,15 @@ public static class SplatDrawing
         };
         //godot's depth is 1 at the near plane
         var depth = new RDPipelineDepthStencilState { EnableDepthTest = underneath, EnableDepthWrite = false, DepthCompareOperator = Device.CompareOperator.GreaterOrEqual };
+        if (!underneath)
+        {
+            depth.EnableStencil = true;
+            depth.FrontOpCompare = depth.BackOpCompare = Device.CompareOperator.NotEqual;
+            depth.FrontOpReference = depth.BackOpReference = SplatMarks.Value;
+            depth.FrontOpCompareMask = depth.BackOpCompareMask = depth.FrontOpWriteMask = depth.BackOpWriteMask = 255;
+            depth.FrontOpPass = depth.BackOpPass = depth.FrontOpDepthFail = depth.BackOpDepthFail = Device.StencilOperation.Keep;
+            depth.FrontOpFail = depth.BackOpFail = Device.StencilOperation.Zero;
+        }
         var samples = new RDPipelineMultisampleState { SampleCount = device.FramebufferFormatGetTextureSamples(format) };
         return pipelines[format] = device.RenderPipelineCreate(shader, format, -1, Device.RenderPrimitive.Triangles, new RDPipelineRasterizationState(), samples, depth, blend);
     }

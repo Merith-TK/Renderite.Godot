@@ -13,6 +13,7 @@ public static class SplatCameras
     private static readonly Dictionary<Rid, SplatEffect> Effects = new();
     private static SplatEffect _default;
     private static bool _enabled;
+    public static bool Enabled => _enabled;
 
     /// <summary>
     /// Call this for every change of a cull mask that isn't just the default layer

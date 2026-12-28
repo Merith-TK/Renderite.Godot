@@ -5,6 +5,8 @@
 // Usage: VolumeVertex in vertex(), then volumeOrigin / volumeCamera (unity object space) in fragment()
 #ifndef RESONITE_VOLUME
 #define RESONITE_VOLUME
+// for ResoniteSplatMark.gdshaderinc
+#define ALWAYS_TRANSPARENT
 
 render_mode unshaded, cull_front, depth_test_disabled, depth_draw_never, shadows_disabled;
 

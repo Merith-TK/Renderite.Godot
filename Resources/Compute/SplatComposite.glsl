@@ -10,6 +10,8 @@ void main()
 #[fragment]
 #version 450
 
+// the stencil test also removes the marks of SplatMarks.cs, which it wouldn't do for discarded pixels
+layout(early_fragment_tests) in;
 layout(set = 0, binding = 0) uniform sampler2D splats;
 layout(location = 0) out vec4 result;
 

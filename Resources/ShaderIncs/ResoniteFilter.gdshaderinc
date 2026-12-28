@@ -14,6 +14,8 @@
 // Usage: FilterVertex in vertex(), FilterClip at the start of fragment(), then FilterOutput(color) at the end
 #ifndef RESONITE_FILTER
 #define RESONITE_FILTER
+// for ResoniteSplatMark.gdshaderinc
+#define ALWAYS_TRANSPARENT
 
 render_mode unshaded;
 

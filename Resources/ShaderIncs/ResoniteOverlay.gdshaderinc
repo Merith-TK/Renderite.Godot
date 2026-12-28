@@ -4,6 +4,8 @@
 // Reading the depth texture also puts these materials in godot's transparent pass.
 #ifndef RESONITE_OVERLAY
 #define RESONITE_OVERLAY
+// for ResoniteSplatMark.gdshaderinc
+#define ALWAYS_TRANSPARENT
 
 render_mode depth_test_disabled;
 

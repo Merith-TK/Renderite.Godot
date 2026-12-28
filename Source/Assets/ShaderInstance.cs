@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Godot;
 
 namespace Renderite.Godot.Source;
@@ -61,6 +62,9 @@ public enum ShaderVariant
 
     //the material has an _OffsetFactor or _OffsetUnits, see ResoniteDepthOffset.gdshaderinc
     DepthOffset         = 0b00000000_01000000_00000000_00000000,
+
+    //opaque, but unity draws it after gaussian splats, see SplatMarks
+    SplatMark           = 0b00000010_00000000_00000000_00000000,
 }
 
 public static class ShaderVariantBits
@@ -102,6 +106,8 @@ public class ShaderInstance
         {
             field = value;
             _colorUniforms = null;
+            CanMarkSplats = value is not null && !AlwaysTransparent.IsMatch(value);
+            CanMarkSplatsAsCutout = CanMarkSplats && (!value.Contains("SetAlpha(") || value.Contains("SetAlphaCutout("));
             ParsePasses();
         }
     }
@@ -131,6 +137,17 @@ public class ShaderInstance
         }
     }
     private HashSet<StringName> _colorUniforms;
+
+    /// <summary>
+    /// False for shaders that godot always draws as transparent. The ones where it depends are handled in ResoniteSplatMark.gdshaderinc
+    /// </summary>
+    public bool CanMarkSplats { get; private set; }
+    /// <summary>
+    /// The same with the blend mode for cutouts, which some shaders draw as transparent
+    /// </summary>
+    public bool CanMarkSplatsAsCutout { get; private set; }
+    private static readonly Regex AlwaysTransparent =
+        new(@"\bALPHA\s*=|hint_(screen|depth)_texture|render_mode[^;]*\b(depth_draw_never|depth_test_disabled|blend_(add|sub|mul|premul_alpha))\b");
 
     private const string PassesDirective = "// RENDERITE_PASSES ";
 
@@ -169,13 +186,22 @@ public class ShaderInstance
     /// </summary>
     public bool IsFilter;
 
+    //materials are changed by the thread for materials, and by SplatMarks
     public void Return(ShaderVariant variant)
+    {
+        lock (_shaderMap) ReturnLocked(variant);
+    }
+    public Rid GetShader(ShaderVariant variant)
+    {
+        lock (_shaderMap) return GetShaderLocked(variant);
+    }
+    private void ReturnLocked(ShaderVariant variant)
     {
         if (!_shaderMap.TryGetValue(variant, out var value)) return;
         value.Users--;
         if (value.Users <= 0) _shaderMap.Remove(variant);
     }
-    public Rid GetShader(ShaderVariant variant)
+    private Rid GetShaderLocked(ShaderVariant variant)
     {
         if (!_shaderMap.TryGetValue(variant, out var value))
         {
@@ -246,6 +272,8 @@ public class ShaderInstance
                 if ((variant & ShaderVariant.DepthOffset) != 0) code.Append("#define DEPTH_OFFSET\n");
 
                 code.Append(BaseShader);
+                if ((variant & ShaderVariant.SplatMark) != 0)
+                    code.Append($"\n#define SPLAT_MARK {Splats.SplatMarks.Value}\n#include \"res://Resources/ShaderIncs/ResoniteSplatMark.gdshaderinc\"\n");
                 value.Shader.Code = code.ToString();
             }
             _shaderMap[variant] = value;
