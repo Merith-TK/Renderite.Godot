@@ -191,7 +191,7 @@ def run_godot(options):
             return
         game.send("key Escape")
         time.sleep(2)
-        game.settle(4, 40)
+        game.settle(4, 40, minimum=15)
         game.send(f"shot dash {options.frames}")
         say(f"{game.send('draws dash')} surfaces in the draw list")
         report["flicker"] = flicker(folder, "dash", options.frames)
@@ -201,7 +201,7 @@ def run_godot(options):
             time.sleep(0.5)  # the host has to notice what's under the cursor first
             game.send("click")
             time.sleep(2)
-            game.settle(3, 30)
+            game.settle(3, 30, minimum=8)
             game.send(f"shot click{i + 1} {options.frames}")
             game.send(f"draws click{i + 1}")
             report[f"flickerAfterClick{i + 1}"] = flicker(folder, f"click{i + 1}", options.frames)
