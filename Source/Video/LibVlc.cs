@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Renderite.Godot.Source.Video;
 
@@ -11,7 +12,7 @@ namespace Renderite.Godot.Source.Video;
 /// The part of libVLC 3 that VideoPlayer needs. Uses the library that comes with Resonite's unity renderer, so it's loaded at
 /// runtime and may be missing
 /// </summary>
-public static unsafe class LibVlc
+public static unsafe partial class LibVlc
 {
     public enum State
     {
@@ -142,7 +143,8 @@ public static unsafe class LibVlc
             var buffer = stackalloc byte[512];
             _ = FormatMessage(buffer, 511, format, arguments);
             var message = Text((IntPtr)buffer);
-            if (level >= ErrorLevel) LastMessage = message;
+            //parameters of addresses can have the user's IP and keys in them, and people share their logs
+            if (level >= ErrorLevel) LastMessage = AddressParameters().Replace(message, "?...");
             DebugLog?.Invoke(message);
         }
         catch
@@ -150,6 +152,8 @@ public static unsafe class LibVlc
             //only a message, and this can't throw into VLC
         }
     }
+    [GeneratedRegex(@"\?[^\s']+")]
+    private static partial Regex AddressParameters();
     [DllImport("msvcrt", EntryPoint = "_vsnprintf", CallingConvention = CallingConvention.Cdecl)]
     private static extern int FormatMessage(byte* buffer, nuint size, IntPtr format, IntPtr arguments);
 
