@@ -248,7 +248,10 @@ public class DeformedMesh
                 // the sign of the bitangent is in y
                 encoded.y = max(encoded.y, 1.0 / 32767.0) * 0.5 + 0.5;
                 if (uintBitsToFloat(moved.data[at + 12]) < 0.0) encoded.y = 1.0 - encoded.y;
-                vertices.data[target + direction_stride - 1] = packUnorm2x16(encoded);
+                uint tangent_data = packUnorm2x16(encoded);
+                // the same as (1, 1), but godot takes this one for a compressed mesh
+                if (tangent_data == 0xFFFF0000u) tangent_data = 0xFFFFFFFFu;
+                vertices.data[target + direction_stride - 1] = tangent_data;
             }
         }
         """;
