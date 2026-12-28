@@ -46,6 +46,7 @@ public class CameraInstance : SceneInstance
         InstanceValid = true;
         UpdateTransform();
         _transparent = state.clearMode is not CameraClearMode.Skybox && !HasOpaqueBackground;
+        _texture?.SetFlipU(false);
         _texture?.Attach(_camera, state.enabled, _transparent);
     }
 
@@ -89,6 +90,16 @@ public class CameraInstance : SceneInstance
     }
 
     private bool HasOpaqueBackground => _state.clearMode is CameraClearMode.Color && _state.backgroundColor.w >= 1f;
+    /// <summary>
+    /// For cameras without a skybox: nothing in the background, but the light still comes from the sky, like in unity
+    /// </summary>
+    public static Environment CreateEnvironment() => new()
+    {
+        Sky = Main.Instance.GetNodeOrNull<WorldEnvironment>("WorldEnvironment")?.Environment?.Sky,
+        AmbientLightSource = Environment.AmbientSource.Sky,
+        ReflectedLightSource = Environment.ReflectionSource.Sky,
+        BackgroundMode = Environment.BGMode.ClearColor,
+    };
     private void UpdateBackground()
     {
         if (_state.clearMode is CameraClearMode.Skybox)
@@ -98,9 +109,7 @@ public class CameraInstance : SceneInstance
         }
         if (_environment is null)
         {
-            //the light still comes from the sky, like in unity
-            var sky = Main.Instance.GetNodeOrNull<WorldEnvironment>("WorldEnvironment")?.Environment?.Sky;
-            _environment = new Environment { Sky = sky, AmbientLightSource = Environment.AmbientSource.Sky, ReflectedLightSource = Environment.ReflectionSource.Sky };
+            _environment = CreateEnvironment();
         }
         _environment.BackgroundMode = HasOpaqueBackground ? Environment.BGMode.Color : Environment.BGMode.ClearColor;
         _environment.BackgroundColor = _state.backgroundColor.ToGodotColor();

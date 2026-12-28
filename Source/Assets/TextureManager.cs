@@ -38,6 +38,8 @@ public enum TextureFlags
 
     //unity's textures start at the bottom, but godot's render textures at the top
     FlipV = 1 << 8,
+    //mirrors are drawn the other way around, see CameraPortalInstance
+    FlipU = 1 << 9,
 }
 public class TextureEntry
 {
@@ -66,6 +68,7 @@ public class TextureEntry
 /// </summary>
 public class RenderTextureEntry : TextureEntry
 {
+    private const int ShadowAtlasSize = 2048;
     private readonly Rid _viewport = RenderingServer.ViewportCreate();
     public Rid Viewport => _viewport;
     private Rid _camera;
@@ -89,6 +92,7 @@ public class RenderTextureEntry : TextureEntry
     public void Attach(Rid camera, bool enabled, bool transparent)
     {
         _camera = camera;
+        _enabled = enabled;
         RenderingServer.ViewportSetScenario(_viewport, Main.Scenario);
         //makes it draw before the window, which would show the last frame otherwise
         RenderingServer.ViewportSetParentViewport(_viewport, Main.Instance.GetViewport().GetViewportRid());
@@ -104,6 +108,36 @@ public class RenderTextureEntry : TextureEntry
         RenderingServer.ViewportAttachCamera(_viewport, new Rid());
     }
 
+    /// <summary>
+    /// Whether a camera that's attached already draws
+    /// </summary>
+    public void SetEnabled(Rid camera, bool enabled)
+    {
+        if (_camera != camera || _enabled == enabled) return;
+        _enabled = enabled;
+        RenderingServer.ViewportSetUpdateMode(_viewport, enabled ? RenderingServer.ViewportUpdateMode.Always : RenderingServer.ViewportUpdateMode.Disabled);
+    }
+    private bool _enabled;
+
+    /// <summary>
+    /// Whether spot and point lights have shadows. Off by default
+    /// </summary>
+    public void SetShadows(bool enabled)
+    {
+        RenderingServer.ViewportSetPositionalShadowAtlasSize(_viewport, enabled ? ShadowAtlasSize : 0);
+        //the same parts as in godot's own viewports
+        int[] parts = [4, 4, 16, 64];
+        for (var i = 0; i < parts.Length; i++) RenderingServer.ViewportSetPositionalShadowAtlasQuadrantSubdivision(_viewport, i, parts[i]);
+    }
+
+    public void SetFlipU(bool flip)
+    {
+        var flags = flip ? Flags | TextureFlags.FlipU : Flags & ~TextureFlags.FlipU;
+        if (flags == Flags) return;
+        Flags = flags;
+        InvokeFlagsChanged();
+    }
+
     public void Free() => RenderingServer.FreeRid(_viewport);
 }
 public class TextureManager
@@ -116,7 +150,7 @@ public class TextureManager
     {
         var entry = GetRenderTexture(command.assetId);
         entry.SetSize(command.size.x, command.size.y);
-        entry.Flags = EnumHelpers.Convert(command.filterMode, command.wrapU, command.wrapV) | TextureFlags.FlipV;
+        entry.Flags = EnumHelpers.Convert(command.filterMode, command.wrapU, command.wrapV) | TextureFlags.FlipV | (entry.Flags & TextureFlags.FlipU);
         entry.InvokeFlagsChanged();
         RendererManager.Instance.BackgroundMessagingManager.SendCommand(new RenderTextureResult { assetId = command.assetId, instanceChanged = true });
     }

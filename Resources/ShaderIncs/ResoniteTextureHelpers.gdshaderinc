@@ -22,6 +22,8 @@ const int TFProfileSRGB = 2 << 6;
 
 // render textures are upside down
 const int TFFlipV = 1 << 8;
+// and mirrors are also mirrored
+const int TFFlipU = 1 << 9;
 
 float PingPong(float value)
 {
@@ -74,6 +76,7 @@ vec2 WrapCoordinates(vec2 uv, int flags, ivec2 size)
     if (uWrap != TFUWrapRepeat) x = clamp(x, edge.x, 1.0 - edge.x);
     if (vWrap != TFVWrapRepeat) y = clamp(y, edge.y, 1.0 - edge.y);
 
+    if ((flags & TFFlipU) != 0) x = 1.0 - x;
     if ((flags & TFFlipV) != 0) y = 1.0 - y;
 
     return vec2(x, y);
@@ -219,6 +222,7 @@ vec2 _ClampedCoordinates(vec2 uv, int flags)
     else if (vWrap == TFVWrapMirror) uv.y = PingPong(uv.y);
     else if (vWrap == TFVWrapMirrorOnce) uv.y = PingPong(clamp(uv.y, -1.0, 2.0));
 
+    if ((flags & TFFlipU) != 0) uv.x = 1.0 - uv.x;
     if ((flags & TFFlipV) != 0) uv.y = 1.0 - uv.y;
     return uv;
 }

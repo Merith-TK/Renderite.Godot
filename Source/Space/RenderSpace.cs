@@ -30,6 +30,7 @@ public partial class RenderSpace : Node3D
     public readonly SceneInstanceList<LightInstance> Lights;
     public readonly SceneInstanceList<LayerInstance> Layers;
     public readonly SceneInstanceList<CameraInstance> Cameras;
+    public readonly SceneInstanceList<CameraPortalInstance> CameraPortals;
     private bool _lastPrivate;
     private bool _lastActive;
     public Transform3D RootTransform => TransformHelpers.TransformFromTRS(RootPosition, RootRotation, RootScale);
@@ -41,6 +42,7 @@ public partial class RenderSpace : Node3D
         Lights = new SceneInstanceList<LightInstance>(this);
         Layers = new SceneInstanceList<LayerInstance>(this);
         Cameras = new SceneInstanceList<CameraInstance>(this);
+        CameraPortals = new SceneInstanceList<CameraPortalInstance>(this);
     }
 
     /// <summary>
@@ -49,6 +51,7 @@ public partial class RenderSpace : Node3D
     public void Cleanup()
     {
         Cameras.CleanupAll();
+        CameraPortals.CleanupAll();
         Meshes.CleanupAll();
         SkinnedMeshes.CleanupAll();
         Lights.CleanupAll();
@@ -97,6 +100,7 @@ public partial class RenderSpace : Node3D
         if (data.skinnedMeshRenderersUpdate is not null) HandleSkinnedMeshRenderablesUpdate(data.skinnedMeshRenderersUpdate);
         if (data.lightsUpdate is not null) HandleLightsUpdate(data.lightsUpdate);
         if (data.camerasUpdate is not null) HandleCamerasUpdate(data.camerasUpdate);
+        if (data.cameraPortalsUpdate is not null) HandleCameraPortalsUpdate(data.cameraPortalsUpdate);
         if (data.layersUpdate is not null) HandleLayersUpdate(data.layersUpdate);
         if (data.reflectionProbeSH2Taks is not null)
         {
@@ -180,6 +184,17 @@ public partial class RenderSpace : Node3D
             var excluded = ids.Skip(index).Take(state.excludeRenderCount).Select(i => Nodes.ElementAtOrDefault(i)).ToArray();
             index += state.excludeRenderCount;
             Cameras[state.renderableIndex].UpdateState(state, selective, excluded);
+        }
+    }
+
+    private void HandleCameraPortalsUpdate(CameraPortalsRenderablesUpdate update)
+    {
+        CameraPortals.HandleAdditionRemoval(update);
+        if (update.states.IsEmpty) return;
+        foreach (var state in SharedMemoryAccessor.Instance.AccessData(update.states))
+        {
+            if (state.renderableIndex < 0) break;
+            CameraPortals[state.renderableIndex].UpdateState(state, Meshes.ElementAtOrDefault(state.meshRendererIndex));
         }
     }
 

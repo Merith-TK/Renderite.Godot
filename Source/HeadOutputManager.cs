@@ -13,6 +13,10 @@ public partial class HeadOutputManager : Node3D
 
     private Viewport _viewport;
     private Camera3D _camera;
+    /// <summary>
+    /// The camera that draws the window, or null before it's ready
+    /// </summary>
+    public Camera3D Camera => _camera;
 
     public bool IsXR = false;
     private XROrigin3D _xrOrigin;
