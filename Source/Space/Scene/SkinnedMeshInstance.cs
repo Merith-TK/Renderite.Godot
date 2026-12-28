@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
 
@@ -6,9 +7,6 @@ namespace Renderite.Godot.Source.Scene;
 
 public class SkinnedMeshInstance : MeshInstance
 {
-    //every layer would need its own skeleton and blend shapes
-    protected override bool CanSplitLayers => false;
-
     public class Bone
     {
         public TransformNode Node;
@@ -56,21 +54,26 @@ public class SkinnedMeshInstance : MeshInstance
     {
         base.OnMeshAssetChanged();
         UpdateAllTransforms();
-        UpdateBlendShapes();
     }
     protected override void OnBaseChanged()
     {
         base.OnBaseChanged();
-        //the base can switch to a variant mesh, make sure the skeleton and blend shapes follow
-        if (SkeletonRid != NullRid && Mesh is not null) RenderingServer.InstanceAttachSkeleton(InstanceRid, SkeletonRid);
-        UpdateBlendShapes();
+        //the base can switch to a variant or deformed mesh, make sure the skeleton follows
+        if (SkeletonRid == NullRid || Mesh is null) return;
+        RenderingServer.InstanceAttachSkeleton(InstanceRid, SkeletonRid);
+        foreach (var layer in Layers) RenderingServer.InstanceAttachSkeleton(layer, SkeletonRid);
+        UpdateBounds();
     }
     protected override void OnMeshChanged()
     {
         base.OnMeshChanged();
+        if (Mesh is null)
+        {
+            ReleaseDeformed();
+            return;
+        }
         if (Mesh.AssetID != NullRid) RenderingServer.InstanceAttachSkeleton(InstanceRid, SkeletonRid); //TODO is this needed
         UpdateAllTransforms();
-        UpdateBlendShapes();
     }
 
     public Bone[] TrackedBones
@@ -121,7 +124,9 @@ public class SkinnedMeshInstance : MeshInstance
         var bounds = _bounds ?? new Aabb(); //an empty one resets it to the mesh's
         if (_bounds.HasValue && GodotObject.IsInstanceValid(_rootBone) && _rootBone != Base)
             bounds = Base.GlobalTransform.AffineInverse() * _rootBone.GlobalTransform * bounds;
-        RenderingServer.InstanceSetCustomAabb(InstanceRid, bounds.IsFinite() ? bounds : new Aabb());
+        if (!bounds.IsFinite()) bounds = new Aabb();
+        RenderingServer.InstanceSetCustomAabb(InstanceRid, bounds);
+        foreach (var layer in Layers) RenderingServer.InstanceSetCustomAabb(layer, bounds);
     }
 
     /// <summary>
@@ -132,14 +137,15 @@ public class SkinnedMeshInstance : MeshInstance
     {
         if (Mesh is null || Mesh.AssetID == NullRid) return null;
         var skin = Mesh.Skin;
+        var mesh = _deformed is null ? Mesh.Bounds : _deformed.Blendshapes.Expand(Mesh.Bounds, _frameWeights);
         Aabb? result = null;
         foreach (var bone in TrackedBones ?? [])
         {
             if (bone is null || bone.BoneIndex >= skin.Length || !GodotObject.IsInstanceValid(bone.Node)) continue;
-            var box = bone.Node.GlobalTransform * skin[bone.BoneIndex] * Mesh.Bounds;
+            var box = bone.Node.GlobalTransform * skin[bone.BoneIndex] * mesh;
             result = result?.Merge(box) ?? box;
         }
-        return result ?? Base.GlobalTransform * Mesh.Bounds;
+        return result ?? Base.GlobalTransform * mesh;
     }
 
     public Rid SkeletonRid;
@@ -152,6 +158,7 @@ public class SkinnedMeshInstance : MeshInstance
         base.OnInitialize();
         SkeletonRid = RenderingServer.SkeletonCreate();
         RenderingServer.InstanceAttachSkeleton(InstanceRid, SkeletonRid);
+        UpdateInverseGlobal(); //the node may never move again
     }
     protected override void BaseOnGlobalTransformChanged(TransformNode obj)
     {
@@ -160,18 +167,63 @@ public class SkinnedMeshInstance : MeshInstance
         UpdateAllTransforms();
         UpdateBounds();
     }
+    private DeformedMesh _deformed;
+    private float[] _frameWeights;
+    private bool IsDeformed(out MeshBlendshapes blendshapes)
+    {
+        blendshapes = Mesh?.Blendshapes;
+        if (blendshapes is null) return false;
+        if (_frameWeights?.Length != blendshapes.FrameCount) _frameWeights = new float[blendshapes.FrameCount];
+        return blendshapes.GetFrameWeights(BlendShapeValues, _frameWeights);
+    }
+    /// <summary>
+    /// Call this after changing BlendShapeValues. It's fine if the mesh isn't there yet
+    /// </summary>
     public void UpdateBlendShapes()
     {
         if (!InstanceValid) return;
-        if (Mesh is null) return;
-        var count = Mesh.BlendShapeCount;
-        for (var i = 0; i < count; i++) RenderingServer.InstanceSetBlendShapeWeight(InstanceRid, i, BlendShapeValues.GetValueOrDefault(i));
+        //most meshes are never deformed and don't need a copy
+        if (_deformed is null)
+        {
+            if (IsDeformed(out _)) UpdateMaterials();
+            return;
+        }
+        IsDeformed(out _);
+        SetFrameWeights();
+    }
+    private void SetFrameWeights() => _deformed.SetWeights(_frameWeights, OnDeformed);
+    //godot only applies the bones again if one of them changed
+    private void OnDeformed() => TrackedBones?.FirstOrDefault()?.UpdateTransform();
+
+    protected override Rid GetBaseMesh(MeshVariant variant)
+    {
+        PrepareDeformed(variant, false);
+        return _deformed?.GetMesh(0) ?? base.GetBaseMesh(variant);
+    }
+    protected override Rid GetLayerMesh(MeshVariant variant, int surface)
+    {
+        PrepareDeformed(variant, true);
+        return _deformed?.GetMesh(surface) ?? base.GetLayerMesh(variant, surface);
+    }
+    private void PrepareDeformed(MeshVariant variant, bool split)
+    {
+        //a new upload or another mesh has other blendshapes
+        if (_deformed is not null && (_deformed.Blendshapes != Mesh.Blendshapes || _deformed.Kind != (variant, split))) ReleaseDeformed();
+        if (_deformed is not null || !IsDeformed(out _)) return;
+        _deformed = Mesh.CreateDeformedMesh(variant, split);
+        SetFrameWeights();
+    }
+    private void ReleaseDeformed()
+    {
+        _deformed?.Blendshapes.Release(_deformed);
+        _deformed = null;
     }
     private void UpdateInverseGlobal() => InverseGlobal = Base.GlobalTransform.AffineInverse();
 
     public override void Cleanup()
     {
         base.Cleanup();
+        ReleaseDeformed();
         SetRootBone(null);
         _bounds = null;
         RenderingServer.FreeRid(SkeletonRid);

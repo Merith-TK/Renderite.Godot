@@ -283,7 +283,6 @@ public partial class RenderSpace : Node3D
                 {
                     var blend = blendshapeUpdates[updateIndex++];
                     mesh.BlendShapeValues[blend.blendshapeIndex] = blend.weight;
-                    //if (mesh.Mesh.BlendShapeCount > blend.blendshapeIndex) RenderingServer.InstanceSetBlendShapeWeight(mesh.InstanceRid, blend.blendshapeIndex, blend.weight);
                 }
                 mesh.UpdateBlendShapes();
             }

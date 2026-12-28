@@ -396,7 +396,7 @@ public class MaterialInstance
         }
     }
     /// <summary>
-    /// Raised when the shader or render queue changes, so mesh renderers can switch meshes if MeshVariant changed and sort
+    /// Raised when the shader, whether it writes depth or the render queue changes, so mesh renderers can switch meshes if MeshVariant changed and sort
     /// their layers again
     /// </summary>
     public event Action<MaterialInstance> ShaderChanged;
@@ -450,6 +450,7 @@ public class MaterialInstance
         Shader.Return(oldVariant);
         UpdateInvisibleShader();
         UpdateParticleShaders();
+        if (((oldVariant ^ newVariant) & ShaderVariant.ZWriteMask) != 0) ShaderChanged?.Invoke(this);
     }
 
     /// <summary>

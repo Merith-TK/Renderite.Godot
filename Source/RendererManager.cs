@@ -231,6 +231,7 @@ public partial class RendererManager : Node
 
         FilterBackdrop.Update(Spaces.Values);
         MeshInstance.RestoreMasks();
+        DeformedMesh.UpdateAll();
 
         if (submitData.outputState is not null)
             InputManager.Instance.Handle(submitData.outputState);
