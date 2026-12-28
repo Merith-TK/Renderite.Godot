@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://begyq88yluf8r"
+path="res://.godot/imported/DesktopToRgb.glsl-6c186e940b7d2751de494061227909f1.res"
+
+[deps]
+
+source_file="res://Resources/Compute/DesktopToRgb.glsl"
+dest_files=["res://.godot/imported/DesktopToRgb.glsl-6c186e940b7d2751de494061227909f1.res"]
+
+[params]
+

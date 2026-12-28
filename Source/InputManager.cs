@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Text;
 using Godot;
+using Renderite.Godot.Source.Desktop;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Shared;
 
@@ -103,7 +104,7 @@ public partial class InputManager : Node
             : null;
 
         _inputState.mouse.directDelta = _mouseDelta.ToRenderite();
-        _inputState.mouse.desktopPosition = Vector2.Zero.ToRenderite();
+        _inputState.mouse.desktopPosition = (QaMode.Enabled ? Vector2.Zero : DisplayList.GetCursorPosition()).ToRenderite();
         _inputState.mouse.windowPosition = mouseScreenPosition.ToRenderite();
         _inputState.mouse.scrollWheelDelta =
             new RenderVector2(0.0f, _scrollDelta * 15.0f); // arbitrary factor, it just felt WAY too slow

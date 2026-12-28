@@ -117,6 +117,7 @@ public partial class RendererManager : Node
             Thread.Sleep(1);
         }
         AssetManager.TextureManager.Videos.Stop();
+        AssetManager.TextureManager.Desktops.Stop();
     }
     private volatile bool _closing;
     private int _runningCommands;
@@ -158,6 +159,7 @@ public partial class RendererManager : Node
         _frameStartData.performance.fps = (float)Performance.GetMonitor(Performance.Monitor.TimeFps);
         //TODO: other performance stats
         AssetManager.TextureManager.Videos.Process(_frameStartData);
+        AssetManager.TextureManager.Desktops.Process(_frameStartData.inputs, delta);
         PrimaryMessagingManager.SendCommand(_frameStartData);
 
         while (_frameData == null)

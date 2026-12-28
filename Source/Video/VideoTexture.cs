@@ -7,64 +7,56 @@ using Orientation = Renderite.Godot.Source.Video.LibVlc.Orientation;
 namespace Renderite.Godot.Source.Video;
 
 /// <summary>
-/// Texture of a video or desktop. Materials keep using its Rid, what's behind it changes with the size
+/// Texture of a video or desktop. Materials keep using its Rid, what's behind it changes with the size. Main thread only, except for
+/// creating one
 /// </summary>
-public abstract class StreamedTexture : TextureEntry
+public class StreamedTexture : TextureEntry
 {
     protected static RenderingDevice Device => RenderingServer.GetRenderingDevice();
-    private Rid _output;
 
-    protected StreamedTexture()
+    public StreamedTexture()
     {
-        Rid = RenderingServer.Texture2DCreate(Image.CreateEmpty(4, 4, false, Image.Format.Rgb8)); //black
+        Rid = CreateBlack();
         Flags = TextureFlags.ProfileSRGB | TextureFlags.FlipV | TextureFlags.FilterLinear;
         Format = Shared.TextureFormat.BGRA32;
     }
+    private static Rid CreateBlack() => RenderingServer.Texture2DCreate(Image.CreateEmpty(4, 4, false, Image.Format.Rgb8));
 
-    protected Rid CreateOutput(int width, int height, RenderingDevice.TextureUsageBits usage)
+    /// <summary>
+    /// Makes a texture that compute shaders can write to
+    /// </summary>
+    public static Rid CreateOutput(int width, int height)
     {
         var format = new RDTextureFormat
         {
             Width = (uint)width,
             Height = (uint)height,
             Format = RenderingDevice.DataFormat.R8G8B8A8Unorm,
-            UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | usage,
+            UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit,
         };
         //so materials can decode the colors
         format.AddShareableFormat(RenderingDevice.DataFormat.R8G8B8A8Unorm);
         format.AddShareableFormat(RenderingDevice.DataFormat.R8G8B8A8Srgb);
-        var output = Device.TextureCreate(format, new RDTextureView());
-        var texture = RenderingServer.TextureRdCreate(output);
-        RenderingServer.TextureReplace(Rid, texture);
-        RenderingServer.FreeRid(texture);
-        FreeOutput();
-        _output = output;
-        Width = width;
-        Height = height;
-        return output;
+        return Device.TextureCreate(format, new RDTextureView());
     }
-    private void FreeOutput()
-    {
-        if (_output.IsValid) Device.FreeRid(_output);
-        _output = new Rid();
-    }
-
-    protected static Rid CreatePlane(int width, int height, RenderingDevice.DataFormat format) => Device.TextureCreate(new RDTextureFormat
-    {
-        Width = (uint)width,
-        Height = (uint)height,
-        Format = format,
-        UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.CanUpdateBit | RenderingDevice.TextureUsageBits.CanCopyFromBit,
-    }, new RDTextureView());
 
     /// <summary>
-    /// Main thread only, like everything else in here
+    /// The output has to exist until something else is shown or this is freed
     /// </summary>
-    public virtual void Free()
+    public void Show(Rid output, int width, int height)
     {
-        RenderingServer.FreeRid(Rid);
-        FreeOutput();
+        TextureManager.Replace(this, RenderingServer.TextureRdCreate(output));
+        Width = width;
+        Height = height;
     }
+    public void ShowNothing()
+    {
+        if (Width == 0) return;
+        TextureManager.Replace(this, CreateBlack());
+        Width = Height = 0;
+    }
+
+    public virtual void Free() => RenderingServer.FreeRid(Rid);
 }
 
 /// <summary>
@@ -78,6 +70,7 @@ public class VideoTexture : StreamedTexture
 
     private VideoFrames _frames;
     private readonly Rid[] _planes = new Rid[3];
+    private Rid _output;
     private Rid _uniforms;
     private Parameters _parameters;
 
@@ -139,9 +132,9 @@ public class VideoTexture : StreamedTexture
     private bool Create(VideoFrames frames, Orientation orientation)
     {
         FreePlanes();
-        _planes[0] = CreatePlane(frames.Pitch, frames.Height, RenderingDevice.DataFormat.R8Unorm);
-        _planes[1] = CreatePlane(frames.ChromaPitch, frames.ChromaHeight, RenderingDevice.DataFormat.R8Unorm);
-        _planes[2] = CreatePlane(frames.ChromaPitch, frames.ChromaHeight, RenderingDevice.DataFormat.R8Unorm);
+        _planes[0] = CreatePlane(frames.Pitch, frames.Height);
+        _planes[1] = CreatePlane(frames.ChromaPitch, frames.ChromaHeight);
+        _planes[2] = CreatePlane(frames.ChromaPitch, frames.ChromaHeight);
 
         int right = frames.Width - 1, bottom = frames.Height - 1;
         //where the first row (y) and column (x) of the stored picture are in the one from VLC
@@ -158,7 +151,10 @@ public class VideoTexture : StreamedTexture
         };
         var size = orientation >= Orientation.LeftTop ? new Vector2I(frames.Height, frames.Width) : new Vector2I(frames.Width, frames.Height);
         var sizeChanged = size.X != Width || size.Y != Height;
-        var output = CreateOutput(size.X, size.Y, RenderingDevice.TextureUsageBits.StorageBit);
+        var output = CreateOutput(size.X, size.Y);
+        Show(output, size.X, size.Y);
+        if (_output.IsValid) Device.FreeRid(_output);
+        _output = output;
 
         var (red, blue) = LikeUnityPlayer ? (0.2126f, 0.0722f) : (0.299f, 0.114f); //BT.709 or BT.601
         var green = 1 - red - blue;
@@ -186,6 +182,13 @@ public class VideoTexture : StreamedTexture
         _uniforms = Device.UniformSetCreate(uniforms, _shader, 0);
         return sizeChanged;
     }
+    private static Rid CreatePlane(int width, int height) => Device.TextureCreate(new RDTextureFormat
+    {
+        Width = (uint)width,
+        Height = (uint)height,
+        Format = RenderingDevice.DataFormat.R8Unorm,
+        UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.CanUpdateBit,
+    }, new RDTextureView());
     private static void CreatePipeline()
     {
         if (_pipeline.IsValid) return;
@@ -219,5 +222,6 @@ public class VideoTexture : StreamedTexture
     {
         FreePlanes();
         base.Free();
+        if (_output.IsValid) Device.FreeRid(_output);
     }
 }

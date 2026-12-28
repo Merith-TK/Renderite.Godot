@@ -232,6 +232,18 @@ public class AssetManager
                     PackerMemoryPool.Instance.Return(unloadVideoTexture);
                     break;
                 }
+            case SetDesktopTextureProperties setDesktopTextureProperties:
+                {
+                    TextureManager.Desktops.Handle(setDesktopTextureProperties);
+                    PackerMemoryPool.Instance.Return(setDesktopTextureProperties);
+                    break;
+                }
+            case UnloadDesktopTexture unloadDesktopTexture:
+                {
+                    TextureManager.Desktops.Handle(unloadDesktopTexture);
+                    PackerMemoryPool.Instance.Return(unloadDesktopTexture);
+                    break;
+                }
         }
     }
 }

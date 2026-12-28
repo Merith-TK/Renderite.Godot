@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Renderite.Godot.Source.Desktop;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.SharedMemory;
 using Renderite.Godot.Source.Video;
@@ -127,6 +128,7 @@ public class TextureManager
     }
 
     public readonly VideoManager Videos = new();
+    public readonly DesktopManager Desktops = new();
 
     public Dictionary<int, TextureEntry> Texture2Ds = new();
     public Dictionary<int, TextureEntry> Texture3Ds = new();
@@ -146,6 +148,7 @@ public class TextureManager
             TextureAssetType.Cubemap => Cubemaps.GetValueOrDefault(id),
             TextureAssetType.RenderTexture => GetRenderTexture(id),
             TextureAssetType.VideoTexture => Videos.Get(id),
+            TextureAssetType.Desktop => Desktops.Get(id),
             _ => null,
         };
     }

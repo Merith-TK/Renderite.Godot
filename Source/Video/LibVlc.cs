@@ -57,7 +57,7 @@ public static unsafe class LibVlc
                     //same as in unity
                     "--audio-resampler=speex_resampler", "--src-converter-type=0", "--speex-resampler-quality=10",
                     //nothing that's drawn into the picture or uses the user's settings
-                    "--no-video-title-show", "--no-osd", "--no-sub-autodetect-file", "--no-snapshot-preview", "--no-stats", "--quiet");
+                    "--no-video-title-show", "--no-osd", "--no-sub-autodetect-file", "--no-snapshot-preview", "--no-stats");
                 if (_instance != IntPtr.Zero) _logSet(_instance, &OnLog, IntPtr.Zero);
                 log(_instance == IntPtr.Zero ? $"libVLC didn't start, videos won't play: {LastError()}" : $"Loaded libVLC {Text(_getVersion())}");
             }
