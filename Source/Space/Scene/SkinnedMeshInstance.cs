@@ -154,6 +154,7 @@ public class SkinnedMeshInstance : MeshInstance
         base.OnInitialize();
         SkeletonRid = RenderingServer.SkeletonCreate();
         RenderingServer.InstanceAttachSkeleton(InstanceRid, SkeletonRid);
+        UpdateInverseGlobal(); //the node may never move again
     }
     protected override void BaseOnGlobalTransformChanged(TransformNode obj)
     {
