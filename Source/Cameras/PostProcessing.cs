@@ -15,7 +15,7 @@ public static class PostProcessing
 {
     //how much of the picture is added to it again, for blurs that get twice as wide each time. measured from pictures of unity's renderer
     //that are 800 pixels wide. it has no threshold
-    private static readonly float[] BloomLevels = [0.020f, 0.008f, 0.013f];
+    private static readonly float[] BloomLevels = [0.010f, 0.016f, 0.003f];
     private const int GodotLevels = 7;
     /// <summary>
     /// The bloom intensity in the settings that gives the same strength as above
