@@ -70,7 +70,7 @@ void fragment()
     if (clampedDepth > sceneZ) discard;
 
     // world space, distances are the same in godot's (mirrored) world
-    camPos = CAMERA_POSITION_WORLD;
+    camPos = VolumeEyePosition;
     vec3 endPos = (MODEL_MATRIX * vec4(UnitySpace(volumeOrigin), 1.0)).xyz;
 
     ndir = normalize(endPos - camPos);

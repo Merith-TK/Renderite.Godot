@@ -14,7 +14,10 @@ uniform sampler2D _VolumeSceneDepth : hint_depth_texture, filter_nearest;
 varying vec3 volumeOrigin;
 varying vec3 volumeCamera;
 
-#define VolumeVertex volumeOrigin = UnitySpace(VERTEX); volumeCamera = UnitySpace((inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz);
+// where the eye is. in VR CAMERA_POSITION_WORLD is between the eyes, then the inside would look flat
+#define VolumeEyePosition (INV_VIEW_MATRIX * vec4(EYE_OFFSET, 1.0)).xyz
+
+#define VolumeVertex volumeOrigin = UnitySpace(VERTEX); volumeCamera = UnitySpace((inverse(MODEL_MATRIX) * vec4(VolumeEyePosition, 1.0)).xyz);
 
 // unity space object position to godot view space
 #define VolumeObjectToView(p) (VIEW_MATRIX * MODEL_MATRIX * vec4(UnitySpace(p), 1.0)).xyz
