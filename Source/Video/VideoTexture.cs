@@ -91,7 +91,8 @@ public class VideoTexture : StreamedTexture
         public Vector4 Color;
         public float Offset;
         public float Scale;
-        public Vector2 Padding;
+        public float LastU;
+        public float Padding;
     }
 
     /// <summary>
@@ -165,6 +166,7 @@ public class VideoTexture : StreamedTexture
             Color = new Vector4(2 * (1 - red), 2 * (1 - blue) * blue / green, 2 * (1 - red) * red / green, 2 * (1 - blue)) * range,
             Offset = frames.FullRange ? 0 : 16f / 255,
             Scale = frames.FullRange ? 1 : 255f / 219,
+            LastU = ((frames.Width + 1) / 2 - 0.5f) / frames.ChromaPitch,
         };
 
         CreatePipeline();

@@ -20,7 +20,9 @@ layout(push_constant, std430) uniform Parameters
     vec4 color;
     float offset;
     float scale;
-    vec2 padding;
+    // the planes are wider than the picture, this is where the last color of a row is
+    float last_u;
+    float padding;
 }
 parameters;
 
@@ -32,6 +34,7 @@ void main()
 
     float y = (texelFetch(y_plane, source, 0).r - parameters.offset) * parameters.scale;
     vec2 uv = (vec2(source) + 0.5) * 0.5 / vec2(textureSize(u_plane, 0));
+    uv.x = min(uv.x, parameters.last_u);
     float u = textureLod(u_plane, uv, 0.0).r - 128.0 / 255.0;
     float v = textureLod(v_plane, uv, 0.0).r - 128.0 / 255.0;
 

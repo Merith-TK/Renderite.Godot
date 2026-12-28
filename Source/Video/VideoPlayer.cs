@@ -165,7 +165,16 @@ public sealed unsafe class VideoPlayer : IDisposable
         {
             if (_disposed) return;
             _audio?.Dispose();
-            _audio = new VideoAudioOutput(queueName, queueCapacity, _sampleRate);
+            _audio = null;
+            try
+            {
+                _audio = new VideoAudioOutput(queueName, queueCapacity, _sampleRate, _log);
+            }
+            catch (Exception ex) //this is on a messaging thread, which has to go on
+            {
+                _log($"A video has no sound: {ex.Message}");
+                return;
+            }
         }
         _audioTrack = track;
         _wake.Set();
@@ -384,6 +393,8 @@ public sealed unsafe class VideoPlayer : IDisposable
 
         if (stopped)
         {
+            //some files end earlier than they say
+            if (Now - _openedAt < (position < 0.3 ? 0.2 : 2)) return;
             var remaining = Length - position;
             if (target.Loop && remaining < 0.3)
             {
@@ -391,7 +402,7 @@ public sealed unsafe class VideoPlayer : IDisposable
                 if (play && remaining < StartDelay) Open(0, _threads);
                 return;
             }
-            if (remaining < 0.1 || Now - _openedAt < 1 && state == LibVlc.State.Error) return;
+            if (remaining < 0.1) return;
             Open(position < 0.3 ? 0 : position + StartDelay, _threads);
             return;
         }
@@ -500,7 +511,14 @@ public sealed unsafe class VideoPlayer : IDisposable
         var frames = player._decoderFrames;
         if (frames is null || frames.Width != visibleWidth || frames.Height != visibleHeight || frames.FullRange != fullRange)
         {
-            frames = new VideoFrames((int)visibleWidth, (int)visibleHeight, fullRange);
+            try
+            {
+                frames = new VideoFrames((int)visibleWidth, (int)visibleHeight, fullRange);
+            }
+            catch (OutOfMemoryException)
+            {
+                return 0;
+            }
             player._decoderFrames?.Close();
             player._decoderFrames = frames;
         }

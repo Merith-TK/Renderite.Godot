@@ -14,6 +14,10 @@ public sealed unsafe class VideoAudioOutput : IDisposable
     /// How much earlier than due the host gets it, in microseconds. It takes about that long until it's heard
     /// </summary>
     private const long Lead = 30_000;
+    /// <summary>
+    /// VLC goes on during the pause of a live stream, that sound shouldn't be heard later
+    /// </summary>
+    private const long MaxDelay = 200_000;
     private const int Channels = 2;
 
     private struct Block
@@ -23,6 +27,7 @@ public sealed unsafe class VideoAudioOutput : IDisposable
         public long Time;
     }
 
+    private readonly Action<string> _log;
     private readonly VideoTextureAudioWriter _writer;
     private readonly float[] _samples;
     private readonly float[] _output;
@@ -35,8 +40,9 @@ public sealed unsafe class VideoAudioOutput : IDisposable
     private volatile bool _disposed;
     private readonly object _lock = new();
 
-    public VideoAudioOutput(string queueName, int queueCapacity, int sampleRate)
+    public VideoAudioOutput(string queueName, int queueCapacity, int sampleRate, Action<string> log)
     {
+        _log = log;
         _writer = new VideoTextureAudioWriter(queueName, queueCapacity);
         _samples = new float[sampleRate * Channels * 2];
         _output = new float[Math.Min(8192, queueCapacity / sizeof(float) / 4)];
@@ -83,6 +89,7 @@ public sealed unsafe class VideoAudioOutput : IDisposable
             {
                 var wait = 5;
                 var count = 0;
+                var dropped = false;
                 lock (_lock)
                 {
                     if (_blockCount > 0 && !_paused)
@@ -97,6 +104,7 @@ public sealed unsafe class VideoAudioOutput : IDisposable
                             Array.Copy(_samples, block.Start, _output, 0, untilEnd);
                             Array.Copy(_samples, 0, _output, untilEnd, count - untilEnd);
                             _sampleCount -= count;
+                            if (early < -MaxDelay) dropped = true;
                             block.Start = (block.Start + count) % _samples.Length;
                             block.Count -= count;
                             if (block.Count == 0)
@@ -107,9 +115,14 @@ public sealed unsafe class VideoAudioOutput : IDisposable
                         }
                     }
                 }
+                if (dropped) continue;
                 if (count > 0) _writer.Write(_output.AsSpan(0, count)); //does nothing if the host doesn't keep up
                 else Thread.Sleep(wait);
             }
+        }
+        catch (Exception ex)
+        {
+            _log($"The sound of a video stopped: {ex.Message}");
         }
         finally
         {
