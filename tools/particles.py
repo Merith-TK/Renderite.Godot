@@ -34,6 +34,8 @@ def flat(rows):
 NODES = {
     "plain": dict(position=[0, 0, 0], rotation=euler(0, 0, 0), scale=[1, 1, 1]),
     "turned": dict(position=[0.2, 0.1, 0.3], rotation=euler(10, 50, 20), scale=[1.3, 1.3, 1.3]),
+    "mirrored": dict(position=[0.2, 0.1, 0.3], rotation=euler(10, 50, 20), scale=[-1, 1, 1]),
+    "behind": dict(position=[0.3, 0.2, 0.8], rotation=euler(0, 0, 0), scale=[1, 1, 1]),
     "stretched": dict(position=[0.2, 0.1, 0.3], rotation=euler(10, 50, 20), scale=[1.6, 1, 0.6]),
 }
 CAMERA = dict(position=[1, 2, -4], target=[0, 0.5, 0], roll=0, fov=60, size=3, orthographic=False)
@@ -127,11 +129,15 @@ def make_cases():
         case(f"trail {name}", trails(textureMode=i))
     case("trail turned", trails("turned"))
     case("trail tile turned", trails("turned", textureMode=1))
+    case("trail mirrored", trails("mirrored"))
     case("trail stretched", trails("stretched"))
     case("trail tile stretched", trails("stretched", textureMode=1))
     case("trail one side", trails(material=material(cull=2)))
     case("trail orthographic", trails(), camera=dict(orthographic=True))
     case("trail close", trails(), camera=dict(position=[0.6, 1.4, -1.2], roll=20, fov=90))
+    case("two systems", points(alignment=0), points(alignment=0, node="behind"))
+    case("two systems other way", points(alignment=0, node="behind"), points(alignment=0))
+    case("behind solid", points("mesh", mesh="wedge", alignment=2, material=material(blend="opaque", cull=2)), points(alignment=0, node="behind"))
     sun = lights("directional", [0, 0, 0, *euler(40, 30, 0), 1, 1, 1, 1, 10, 30])
     lit = dict(material=material("PBSVertexColorTransparent", texture="", normal="bumps", cull=2))
     case("lit billboards", points(alignment=0, **lit), sun)
@@ -151,6 +157,8 @@ def make_cases():
     case("light spot 60", floor(), lights("spot", [0, 1, 0, *euler(90, 0, 0), 0.8, 0.8, 0.8, 1, 5, 60]))
     case("light spot 30", floor(), lights("spot", [0, 1.4, 0, *euler(90, 0, 0), 0.8, 0.8, 0.8, 1, 5, 30]))
     case("light spot 120", floor(), lights("spot", [0, 0.2, 0, *euler(90, 0, 0), 0.8, 0.8, 0.8, 1, 5, 120]))
+    case("light spot turned", floor(), lights("spot", [-0.3, 1, 0, *euler(80, 0, 0), 1, 0.5, 0.2, 1, 5, 60], node="turned"))
+    case("light negative", floor(), lights("point", [0, 0, 0, 0, 0, 0, 1, 0.8, 0.8, 0.8, 1.2, 3, 30], [0.6, 0, 0, 0, 0, 0, 1, 0.8, 0.8, 0.8, -0.6, 3, 30]))
     case("lights spot", floor(), lights("spot", [-0.8, 1, 0, *euler(80, 0, 0), 1, 0.5, 0.2, 2, 5, 60], [1, 1.4, 0, *euler(60, -40, 0), 0.3, 0.6, 1, 2, 5, 40]))
     return cases
 

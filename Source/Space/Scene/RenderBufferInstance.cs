@@ -59,15 +59,12 @@ public abstract class RenderBufferInstance<T> : AssetSceneInstance where T : cla
         var largest = Mathf.Max(scale.X, Mathf.Max(scale.Y, scale.Z));
         return new Vector3(largest, largest, largest) / scale.Max(Vector3.One * Mathf.Max(largest * 1e-3f, 1e-9f));
     }
-    protected Vector3 NodeScale
-    {
-        get
-        {
-            //lengths, because Basis.Scale is negative for mirrored ones
-            var basis = Base.GlobalTransform.Basis;
-            return new Vector3(basis.Column0.Length(), basis.Column1.Length(), basis.Column2.Length());
-        }
-    }
+    protected Vector3 NodeScale => Base.SignedScale.Abs();
+    /// <summary>
+    /// Godot turns the triangles of mirrored nodes around, so that they still show their front. Unity's particles don't do that, they need the
+    /// triangles in the other order here to look the same
+    /// </summary>
+    protected bool Mirrored => Base.GlobalTransform.Basis.Determinant() < 0f;
 
     protected override void UpdateLayerMask() => RenderingServer.InstanceSetLayerMask(InstanceRid, Base.LayerMask);
 
@@ -92,7 +89,8 @@ public abstract class PointBufferInstance : RenderBufferInstance<PointData>
     private int _capacity;
     private int _count;
     private Rid _mesh;
-    private PointData _shown;
+    private bool _mirrored;
+    private Rid _reversed;
     private Aabb _bounds;
 
     protected override void OnInitialize()
@@ -102,12 +100,17 @@ public abstract class PointBufferInstance : RenderBufferInstance<PointData>
         InstanceValid = true;
     }
 
-    protected void Show(Rid mesh, float reach)
+    /// <param name="meshChanged">Whether it can have different content than in the last call</param>
+    protected void Show(Rid mesh, float reach, bool meshChanged = false)
     {
-        if (mesh != _mesh)
+        var reverse = _mirrored && mesh != NullRid;
+        if (mesh != _mesh || reverse != (_reversed != NullRid) || reverse && meshChanged)
         {
             _mesh = mesh;
-            RenderingServer.MultimeshSetMesh(_multimesh, mesh);
+            var old = _reversed;
+            _reversed = reverse ? Reverse(mesh) : NullRid;
+            RenderingServer.MultimeshSetMesh(_multimesh, reverse ? _reversed : mesh);
+            if (old != NullRid) RenderingServer.FreeRid(old);
         }
         var data = Data;
         var count = mesh == NullRid || data is null ? 0 : data.Count;
@@ -134,15 +137,43 @@ public abstract class PointBufferInstance : RenderBufferInstance<PointData>
         RenderingServer.MultimeshSetVisibleInstances(_multimesh, count);
     }
 
+    /// <summary>
+    /// A copy with the triangles in the other order. Slow, but there are few mirrored particle systems
+    /// </summary>
+    private static Rid Reverse(Rid mesh)
+    {
+        var result = RenderingServer.MeshCreate();
+        for (var i = 0; i < RenderingServer.MeshGetSurfaceCount(mesh); i++)
+        {
+            var surface = RenderingServer.MeshGetSurface(mesh, i);
+            if (surface.TryGetValue("index_data", out var value) && surface["primitive"].AsInt32() == (int)RenderingServer.PrimitiveType.Triangles)
+            {
+                var data = value.AsByteArray();
+                var size = data.Length / surface["index_count"].AsInt32();
+                for (var index = 0; index + size * 3 <= data.Length; index += size * 3)
+                    for (var j = 0; j < size; j++) (data[index + j], data[index + size + j]) = (data[index + size + j], data[index + j]);
+                surface["index_data"] = data;
+                surface.Remove("lods");
+            }
+            RenderingServer.MeshAddSurface(result, surface);
+        }
+        return result;
+    }
+
     private static readonly StringName[] NodeParameters = ["renderite_node0", "renderite_node1", "renderite_node2"];
     private static readonly StringName ParticleParameter = "renderite_particle";
     protected void SetParticleParameter(Vector4 value) => RenderingServer.InstanceGeometrySetShaderParameter(InstanceRid, ParticleParameter, value);
     protected override void UpdateTransform()
     {
         base.UpdateTransform();
+        if (Mirrored != _mirrored)
+        {
+            _mirrored = !_mirrored;
+            UpdateData();
+        }
         var basis = Base.GlobalTransform.Basis;
         var inverse = Mathf.Abs(basis.Determinant()) > 1e-30f ? basis.Inverse() : Basis.Identity;
-        var scale = NodeScale;
+        var scale = Base.SignedScale;
         for (var i = 0; i < 3; i++)
             RenderingServer.InstanceGeometrySetShaderParameter(InstanceRid, NodeParameters[i], new Vector4(inverse[i].X, inverse[i].Y, inverse[i].Z, scale[i]));
     }
@@ -151,6 +182,7 @@ public abstract class PointBufferInstance : RenderBufferInstance<PointData>
     {
         base.Cleanup();
         RenderingServer.FreeRid(_multimesh);
+        if (_reversed != NullRid) RenderingServer.FreeRid(_reversed);
     }
 }
 
@@ -208,13 +240,20 @@ public class MeshBufferInstance : PointBufferInstance
         var mesh = manager.GetMesh(state.meshAssetId);
         if (mesh != _mesh)
         {
-            if (_mesh is not null) _mesh.MeshChanged -= UpdateData;
+            if (_mesh is not null) _mesh.MeshChanged -= OnMeshChanged;
             _mesh = mesh;
-            if (_mesh is not null) _mesh.MeshChanged += UpdateData;
+            if (_mesh is not null) _mesh.MeshChanged += OnMeshChanged;
         }
         _alignment = state.alignment;
         SetParticleParameter(new Vector4((int)state.alignment, 0, 0, 0));
         SetState(manager.RenderBuffers.GetPoints(state.pointRenderBufferAssetId), manager.MaterialManager.Materials.GetValueOrDefault(state.materialAssetId), overlay);
+    }
+    private bool _meshChanged;
+    private void OnMeshChanged()
+    {
+        _meshChanged = true;
+        UpdateData();
+        _meshChanged = false;
     }
     protected override void UpdateData()
     {
@@ -224,11 +263,11 @@ public class MeshBufferInstance : PointBufferInstance
         var bounds = _mesh?.Bounds ?? default;
         var radius = bounds.Position.Abs().Max(bounds.End.Abs()).Length();
         //unity's particles don't draw meshes with several submeshes at all
-        Show(Material is null || _mesh is not { SurfaceCount: 1 } ? NullRid : _mesh.GetVariantMesh(Material.MeshVariant), radius * (Data?.MaxSize ?? 0));
+        Show(Material is null || _mesh is not { SurfaceCount: 1 } ? NullRid : _mesh.GetVariantMesh(Material.MeshVariant), radius * (Data?.MaxSize ?? 0), _meshChanged);
     }
     public override void Cleanup()
     {
-        if (_mesh is not null) _mesh.MeshChanged -= UpdateData;
+        if (_mesh is not null) _mesh.MeshChanged -= OnMeshChanged;
         _mesh = null;
         base.Cleanup();
     }
@@ -238,6 +277,7 @@ public class TrailBufferInstance : RenderBufferInstance<TrailData>
 {
     private readonly Rid _mesh = RenderingServer.MeshCreate();
     private int _capacity;
+    private bool _mirrored;
 
     private static readonly StringName TrailParameter = "renderite_trail";
 
@@ -257,11 +297,12 @@ public class TrailBufferInstance : RenderBufferInstance<TrailData>
             RenderingServer.InstanceSetVisible(InstanceRid, false);
             return;
         }
-        if (data.Capacity != _capacity)
+        if (data.Capacity != _capacity || Mirrored != _mirrored)
         {
             _capacity = data.Capacity;
+            _mirrored = Mirrored;
             RenderingServer.MeshClear(_mesh);
-            RenderingServer.MeshAddSurfaceFromArrays(_mesh, RenderingServer.PrimitiveType.Triangles, CreateArrays(_capacity), null, null, Format);
+            RenderingServer.MeshAddSurfaceFromArrays(_mesh, RenderingServer.PrimitiveType.Triangles, CreateArrays(_capacity, _mirrored), null, null, Format);
             RenderingServer.InstanceSetBase(InstanceRid, _mesh);
         }
         data.Measure(Base.GlobalTransform.Basis);
@@ -282,7 +323,7 @@ public class TrailBufferInstance : RenderBufferInstance<TrailData>
     /// <summary>
     /// A strip without data for this many points
     /// </summary>
-    private static global::Godot.Collections.Array CreateArrays(int points)
+    private static global::Godot.Collections.Array CreateArrays(int points, bool reverse)
     {
         var arrays = new global::Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
@@ -296,6 +337,9 @@ public class TrailBufferInstance : RenderBufferInstance<TrailData>
             var vertex = i * 2; //its v is 1, and the next one's 0
             (indices[i * 6], indices[i * 6 + 1], indices[i * 6 + 2]) = (vertex, vertex + 2, vertex + 1);
             (indices[i * 6 + 3], indices[i * 6 + 4], indices[i * 6 + 5]) = (vertex + 1, vertex + 2, vertex + 3);
+            if (!reverse) continue;
+            (indices[i * 6], indices[i * 6 + 1]) = (indices[i * 6 + 1], indices[i * 6]);
+            (indices[i * 6 + 3], indices[i * 6 + 4]) = (indices[i * 6 + 4], indices[i * 6 + 3]);
         }
         arrays[(int)Mesh.ArrayType.Index] = indices;
         return arrays;

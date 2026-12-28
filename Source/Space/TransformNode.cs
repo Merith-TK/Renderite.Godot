@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Renderite.Godot.Source.Helpers;
 using Renderite.Shared;
 
 namespace Renderite.Godot.Source;
@@ -45,6 +46,41 @@ public partial class TransformNode : Node3D
         if (visible is true) _includedCameras |= mask;
         if (visible is false) _excludedCameras |= mask;
         UpdateLayer();
+    }
+
+    private Vector3 _scaleSigns = Vector3.One;
+    public void SetPose(RenderTransform pose)
+    {
+        //the matrix doesn't tell which axes are negative
+        _scaleSigns = new Vector3(pose.scale.x < 0 ? -1 : 1, pose.scale.y < 0 ? -1 : 1, pose.scale.z < 0 ? -1 : 1);
+        Transform = pose.ToGodot();
+    }
+    /// <summary>
+    /// Like unity's lossyScale, with the signs of mirrored nodes
+    /// </summary>
+    public Vector3 SignedScale
+    {
+        get
+        {
+            var basis = GlobalTransform.Basis;
+            var lengths = new Vector3(basis.Column0.Length(), basis.Column1.Length(), basis.Column2.Length());
+            var mirrored = false;
+            for (var node = this; node is not null; node = node.GetParent() as TransformNode) mirrored |= node._scaleSigns != Vector3.One;
+            if (!mirrored) return lengths;
+            //unity's rotation of a node ignores the scales of its parents, but they turn it the other way if they're mirrored
+            var rotation = Basis.Identity;
+            for (var node = this; node is not null; node = node.GetParent() as TransformNode)
+            {
+                var signs = Basis.FromScale(node._scaleSigns);
+                var local = node.Transform.Basis;
+                var scale = new Vector3(local.Column0.Length(), local.Column1.Length(), local.Column2.Length()).Max(Vector3.One * 1e-20f);
+                rotation = new Basis(local.Column0 / scale.X, local.Column1 / scale.Y, local.Column2 / scale.Z) * signs * (node == this ? Basis.Identity : signs * rotation * signs);
+            }
+            return new Vector3(
+                rotation.Column0.Dot(basis.Column0) < 0f ? -lengths.X : lengths.X,
+                rotation.Column1.Dot(basis.Column1) < 0f ? -lengths.Y : lengths.Y,
+                rotation.Column2.Dot(basis.Column2) < 0f ? -lengths.Z : lengths.Z);
+        }
     }
 
     private void UpdateLayer()
