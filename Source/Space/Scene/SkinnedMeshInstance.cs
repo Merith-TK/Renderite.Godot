@@ -83,6 +83,65 @@ public class SkinnedMeshInstance : MeshInstance
         }
     }
 
+    private TransformNode _rootBone;
+    private Aabb? _bounds;
+    /// <summary>
+    /// What the bounds are relative to, null for the renderer itself
+    /// </summary>
+    public void SetRootBone(TransformNode node)
+    {
+        if (_rootBone != node)
+        {
+            if (GodotObject.IsInstanceValid(_rootBone)) _rootBone.GlobalTransformChanged -= RootBoneOnGlobalTransformChanged;
+            _rootBone = node;
+            if (_rootBone is not null) _rootBone.GlobalTransformChanged += RootBoneOnGlobalTransformChanged;
+        }
+        UpdateBounds();
+    }
+    /// <summary>
+    /// The mesh's own bounds don't know about bones, so the host calculates them. It sends invalid ones until the mesh is loaded
+    /// </summary>
+    public void SetBounds(Aabb bounds)
+    {
+        _bounds = bounds.IsFinite() && bounds.Size is { X: >= 0, Y: >= 0, Z: >= 0 } ? bounds : null;
+        UpdateBounds();
+    }
+    /// <summary>
+    /// For meshes whose bounds are calculated here every frame instead of by the host
+    /// </summary>
+    public void SetGlobalBounds(Aabb bounds)
+    {
+        var node = GodotObject.IsInstanceValid(_rootBone) ? _rootBone : Base;
+        SetBounds(node.GlobalTransform.AffineInverse() * bounds);
+    }
+    private void RootBoneOnGlobalTransformChanged(TransformNode obj) => UpdateBounds();
+    private void UpdateBounds()
+    {
+        if (InstanceRid == NullRid) return;
+        var bounds = _bounds ?? new Aabb(); //an empty one resets it to the mesh's
+        if (_bounds.HasValue && GodotObject.IsInstanceValid(_rootBone) && _rootBone != Base)
+            bounds = Base.GlobalTransform.AffineInverse() * _rootBone.GlobalTransform * bounds;
+        RenderingServer.InstanceSetCustomAabb(InstanceRid, bounds.IsFinite() ? bounds : new Aabb());
+    }
+
+    /// <summary>
+    /// Bounds around all bones at their current position, in global space. Every vertex is somewhere between the positions its
+    /// bones would move it to, so it's always inside. Larger than what unity calculates from the vertices
+    /// </summary>
+    public Aabb? ComputeGlobalBounds()
+    {
+        if (Mesh is null || Mesh.AssetID == NullRid) return null;
+        var skin = Mesh.Skin;
+        Aabb? result = null;
+        foreach (var bone in TrackedBones ?? [])
+        {
+            if (bone is null || bone.BoneIndex >= skin.Length || !GodotObject.IsInstanceValid(bone.Node)) continue;
+            var box = bone.Node.GlobalTransform * skin[bone.BoneIndex] * Mesh.Bounds;
+            result = result?.Merge(box) ?? box;
+        }
+        return result ?? Base.GlobalTransform * Mesh.Bounds;
+    }
+
     public Rid SkeletonRid;
     public Transform3D InverseGlobal { get; private set; }
 
@@ -99,6 +158,7 @@ public class SkinnedMeshInstance : MeshInstance
         base.BaseOnGlobalTransformChanged(obj);
         UpdateInverseGlobal();
         UpdateAllTransforms();
+        UpdateBounds();
     }
     public void UpdateBlendShapes()
     {
@@ -112,8 +172,10 @@ public class SkinnedMeshInstance : MeshInstance
     public override void Cleanup()
     {
         base.Cleanup();
+        SetRootBone(null);
+        _bounds = null;
         RenderingServer.FreeRid(SkeletonRid);
         SkeletonRid = NullRid;
-        foreach (var bone in TrackedBones) bone.Cleanup();
+        foreach (var bone in TrackedBones ?? []) bone.Cleanup();
     }
 }

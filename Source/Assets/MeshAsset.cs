@@ -123,6 +123,7 @@ public class MeshAsset
     /// Godot's limit. The layer meshes of GetLayerMesh aren't affected by it
     /// </summary>
     public const int MaxSurfaces = 256;
+    public Aabb Bounds => _content?.Aabb ?? new Aabb();
     /// <summary>
     /// Whether to keep the arrays in memory, so GetLayerMesh doesn't have to read them back from the graphics card. UI is small
     /// and uploaded again whenever it changes

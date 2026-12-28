@@ -79,6 +79,12 @@ public class SceneInstanceList<T>(RenderSpace renderSpace) : List<T>
 {
     private readonly RenderSpace _renderSpace = renderSpace;
 
+    public void CleanupAll()
+    {
+        foreach (var instance in this) instance.Cleanup();
+        Clear();
+    }
+
     public void HandleAdditionRemoval(RenderablesUpdate update)
     {
         if (!update.removals.IsEmpty)

@@ -43,6 +43,18 @@ public partial class RenderSpace : Node3D
         Cameras = new SceneInstanceList<CameraInstance>(this);
     }
 
+    /// <summary>
+    /// Frees everything in the scene that isn't a node
+    /// </summary>
+    public void Cleanup()
+    {
+        Cameras.CleanupAll();
+        Meshes.CleanupAll();
+        SkinnedMeshes.CleanupAll();
+        Lights.CleanupAll();
+        Layers.CleanupAll();
+    }
+
     public void UpdateOverlayPositioning(Transform3D referenceTransform)
     {
         if (IsOverlay)
@@ -265,7 +277,14 @@ public partial class RenderSpace : Node3D
     {
         SkinnedMeshes.HandleAdditionRemoval(update);
         HandleMeshRenderablesUpdateBase(update, SkinnedMeshes);
-        //TODO: bounds updates
+        if (!update.boundsUpdates.IsEmpty)
+        {
+            foreach (var boundsUpdate in SharedMemoryAccessor.Instance.AccessData(update.boundsUpdates))
+            {
+                if (boundsUpdate.renderableIndex < 0) break;
+                SkinnedMeshes[boundsUpdate.renderableIndex].SetBounds(boundsUpdate.localBounds.ToGodot());
+            }
+        }
         if (!update.boneAssignments.IsEmpty)
         {
             var boneAssignments = SharedMemoryAccessor.Instance.AccessData(update.boneAssignments);
@@ -282,6 +301,20 @@ public partial class RenderSpace : Node3D
                 if (mesh.TrackedBones is not null) foreach (var bone in mesh.TrackedBones) bone.Cleanup();
                 mesh.TrackedBones = bones.Select((bone, index) => new SkinnedMeshInstance.Bone(Nodes.ElementAtOrDefault(bone), index, mesh)).ToArray();
                 mesh.UpdateAllTransforms();
+                mesh.SetRootBone(boneAssignment.rootBoneTransformId < 0 ? null : Nodes.ElementAtOrDefault(boneAssignment.rootBoneTransformId));
+            }
+        }
+        if (!update.realtimeBoundsUpdates.IsEmpty)
+        {
+            var toSpace = GlobalTransform.AffineInverse();
+            foreach (ref var request in SharedMemoryAccessor.Instance.AccessData(update.realtimeBoundsUpdates))
+            {
+                if (request.renderableIndex < 0) break;
+                var mesh = SkinnedMeshes[request.renderableIndex];
+                //it's left invalid if the mesh isn't loaded yet
+                if (mesh.ComputeGlobalBounds() is not { } bounds) continue;
+                request.computedGlobalBounds = (toSpace * bounds).ToRenderite();
+                mesh.SetGlobalBounds(bounds);
             }
         }
         if (!update.blendshapeUpdateBatches.IsEmpty)
