@@ -7,6 +7,8 @@
   python tools/qa.py godot --look 0,300    looks down before opening the dash, can be repeated
   python tools/qa.py godot --click 900,840 clicks there in the open dash and takes more pictures, can be repeated
 
+  python tools/qa.py unity --no-dash --plugin <file>    only the world, with test content from a FrooxEngine plugin
+
 Results go to .qa/<time>-<renderer>/. The arguments for the game come from "Customize Run Instances" (main_run_args in
 project.godot), so --resonitepath only has to be set there. See QaMode.cs for the renderer's side.
 """
@@ -46,7 +48,7 @@ def godot_path():
 
 
 class Godot:
-    def __init__(self, folder, world):
+    def __init__(self, folder, world, plugin=None):
         self.folder = folder
         say("building")
         build = subprocess.run(["dotnet", "build", os.path.join(ROOT, "Renderite.Godot.csproj"), "-v", "q", "-clp:ErrorsOnly"], capture_output=True, text=True)
@@ -58,6 +60,8 @@ class Godot:
                      "res://Scenes/Main.tscn", "--qa", folder] + self.arguments
         if world:
             arguments += ["-Open", world]
+        if plugin:
+            arguments += ["-LoadAssembly", os.path.abspath(plugin)]
         self.log = open(os.path.join(folder, "renderer.log"), "w", encoding="utf-8")
         self.process = subprocess.Popen(arguments, stdout=self.log, stderr=subprocess.STDOUT)
         say(f"started, process {self.process.pid}")
@@ -165,7 +169,7 @@ def summarize_log(folder):
 
 def run_godot(options):
     folder = output_folder("godot")
-    game = Godot(folder, options.world)
+    game = Godot(folder, options.world, options.plugin)
     report = {}
     try:
         game.settle(4, options.timeout, minimum=20)
@@ -178,6 +182,9 @@ def run_godot(options):
             game.send("look " + movement.replace(",", " "))
             time.sleep(1)
             game.send(f"shot look{i + 1} 1")
+        if options.no_dash:
+            report["speed"] = game.speed()
+            return
         game.send("key Escape")
         time.sleep(2)
         game.settle(4, 40)
@@ -277,7 +284,8 @@ def run_unity(options):
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
         steam = winreg.QueryValueEx(key, "SteamExe")[0]
-    subprocess.Popen([steam, "-applaunch", STEAM_APP] + (["-Open", options.world] if options.world else []))
+    subprocess.Popen([steam, "-applaunch", STEAM_APP] + (["-Open", options.world] if options.world else [])
+                     + (["-LoadAssembly", os.path.abspath(options.plugin)] if options.plugin else []))
     say("asked Steam to start Resonite")
     end = time.time() + options.timeout
     window = None
@@ -297,10 +305,12 @@ def run_unity(options):
         last = picture
     window_picture(window).save(os.path.join(folder, "world_00.png"))
     # Unity ignores key messages, so this has to be a real key press. never sent unless the game is in front
-    if user32.GetForegroundWindow() != window:
+    if not options.no_dash and user32.GetForegroundWindow() != window:
         user32.SetForegroundWindow(window)
         time.sleep(0.5)
-    if user32.GetForegroundWindow() == window:
+    if options.no_dash:
+        pass
+    elif user32.GetForegroundWindow() == window:
         user32.keybd_event(0x1B, 1, 0, 0)
         time.sleep(0.15)
         user32.keybd_event(0x1B, 1, 2, 0)
@@ -323,6 +333,8 @@ if __name__ == "__main__":
     parser.add_argument("--click", action="append", default=[], metavar="X,Y", help="position in the 1600x900 window, godot only")
     parser.add_argument("--key", action="append", default=[], metavar="KEYS", help="keys to press after loading, such as Ctrl+Tab to switch to the next loaded world, godot only")
     parser.add_argument("--look", action="append", default=[], metavar="X,Y", help="mouse movement to look around in the world before opening the dash, takes a picture after each, godot only")
+    parser.add_argument("--no-dash", action="store_true", help="don't open the dash, only take pictures of the world")
+    parser.add_argument("--plugin", help="FrooxEngine plugin to load, for test content")
     parser.add_argument("--frames", type=int, default=12, help="consecutive pictures for the flicker check")
     parser.add_argument("--timeout", type=int, default=90, help="seconds to wait for loading")
     options = parser.parse_args()
