@@ -3,8 +3,10 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Renderite.Godot.Source.Desktop;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.SharedMemory;
+using Renderite.Godot.Source.Video;
 using Renderite.Shared;
 
 namespace Renderite.Godot.Source;
@@ -125,6 +127,9 @@ public class TextureManager
         if (_renderTextures.TryRemove(command.assetId, out var entry)) entry.Value.Free();
     }
 
+    public readonly VideoManager Videos = new();
+    public readonly DesktopManager Desktops = new();
+
     public Dictionary<int, TextureEntry> Texture2Ds = new();
     public Dictionary<int, TextureEntry> Texture3Ds = new();
     public Dictionary<int, TextureEntry> Cubemaps = new();
@@ -134,15 +139,16 @@ public class TextureManager
     /// </summary>
     public TextureEntry Get(int packedId)
     {
-        if (packedId < 0) return null;
+        if (packedId == -1) return null; //ids of videos and desktops are negative too
         IdPacker<TextureAssetType>.Unpack(packedId, out var id, out var type);
-        //TODO: video textures and desktops
         return type switch
         {
             TextureAssetType.Texture2D => Texture2Ds.GetValueOrDefault(id),
             TextureAssetType.Texture3D => Texture3Ds.GetValueOrDefault(id),
             TextureAssetType.Cubemap => Cubemaps.GetValueOrDefault(id),
             TextureAssetType.RenderTexture => GetRenderTexture(id),
+            TextureAssetType.VideoTexture => Videos.Get(id),
+            TextureAssetType.Desktop => Desktops.Get(id),
             _ => null,
         };
     }
