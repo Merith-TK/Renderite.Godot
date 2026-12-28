@@ -292,7 +292,32 @@ public class MeshInstance : AssetSceneInstance
             if (InstanceRid != NullRid) UpdateLayerMask();
         }
     }
-    private uint LayerMask => Base.LayerMask | BackdropMask;
+    private uint LayerMask => LodVisibility is 0 ? 0 : LodCameras.Restrict(Base.LayerMask, LodVisibility) | BackdropMask;
+
+    /// <summary>
+    /// The group that decides who sees this, or null
+    /// </summary>
+    public LodGroupInstance LodGroup;
+    /// <summary>
+    /// Which cameras see this, see LodCameras. It can still be hidden for other reasons
+    /// </summary>
+    public uint LodVisibility { get; private set; } = LodCameras.All;
+    /// <param name="force">Applies it even if it's the same, because the cameras changed</param>
+    public void SetLodVisibility(uint visibility, bool force = false)
+    {
+        if (visibility == LodVisibility && !force) return;
+        var wasShown = LodVisibility != 0;
+        LodVisibility = visibility;
+        if (InstanceRid == NullRid) return;
+        UpdateLayerMask();
+        if (wasShown != (visibility != 0)) OnVisibilityChanged();
+    }
+    protected override bool IsShown => LodVisibility != 0 && base.IsShown;
+
+    /// <summary>
+    /// Bounds without any movement of bones, and what they're relative to. Null if there's no mesh yet
+    /// </summary>
+    public virtual (TransformNode node, Aabb bounds)? LocalBounds => Mesh is { SurfaceCount: > 0 } ? (Base, Mesh.Bounds) : null;
 
     protected override void UpdateTransform()
     {
@@ -307,7 +332,7 @@ public class MeshInstance : AssetSceneInstance
     protected override void OnVisibilityChanged()
     {
         base.OnVisibilityChanged();
-        foreach (var layer in _layers) RenderingServer.InstanceSetVisible(layer, Base.IsVisibleInTree());
+        foreach (var layer in _layers) RenderingServer.InstanceSetVisible(layer, IsShown);
     }
 
     protected virtual Rid GetBaseMesh(MeshVariant variant) => Mesh.GetVariantMesh(variant);
@@ -368,6 +393,8 @@ public class MeshInstance : AssetSceneInstance
     }
     public override void Cleanup()
     {
+        LodGroup?.Forget(this);
+        LodVisibility = LodCameras.All;
         base.Cleanup();
         ClearLayers();
         Mesh = null;

@@ -49,7 +49,7 @@ def godot_path():
 
 
 class Godot:
-    def __init__(self, folder, world, plugin=None):
+    def __init__(self, folder, world, plugin=None, resolution="1600x900"):
         self.folder = folder
         say("building")
         build = subprocess.run(["dotnet", "build", os.path.join(ROOT, "Renderite.Godot.csproj"), "-v", "q", "-clp:ErrorsOnly"], capture_output=True, text=True)
@@ -57,7 +57,7 @@ class Godot:
             sys.exit(build.stdout)
         self.arguments = run_arguments()
         self.started = time.time()
-        arguments = [godot_path(), "--path", ROOT, "--xr-mode", "off", "--windowed", "--resolution", "1600x900",
+        arguments = [godot_path(), "--path", ROOT, "--xr-mode", "off", "--windowed", "--resolution", resolution,
                      "res://Scenes/Main.tscn", "--qa", folder] + self.arguments
         if world:
             arguments += ["-Open", world]
@@ -170,7 +170,7 @@ def summarize_log(folder):
 
 def run_godot(options):
     folder = output_folder("godot")
-    game = Godot(folder, options.world, options.plugin)
+    game = Godot(folder, options.world, options.plugin, options.resolution)
     report = {}
     try:
         game.settle(4, options.timeout, minimum=20)
@@ -191,7 +191,7 @@ def run_godot(options):
             return
         game.send("key Escape")
         time.sleep(2)
-        game.settle(4, 40)
+        game.settle(4, 40, minimum=15)
         game.send(f"shot dash {options.frames}")
         say(f"{game.send('draws dash')} surfaces in the draw list")
         report["flicker"] = flicker(folder, "dash", options.frames)
@@ -201,7 +201,7 @@ def run_godot(options):
             time.sleep(0.5)  # the host has to notice what's under the cursor first
             game.send("click")
             time.sleep(2)
-            game.settle(3, 30)
+            game.settle(3, 30, minimum=8)
             game.send(f"shot click{i + 1} {options.frames}")
             game.send(f"draws click{i + 1}")
             report[f"flickerAfterClick{i + 1}"] = flicker(folder, f"click{i + 1}", options.frames)
@@ -343,6 +343,7 @@ if __name__ == "__main__":
     parser.add_argument("--no-dash", action="store_true", help="don't open the dash, only take pictures of the world")
     parser.add_argument("--later", type=lambda t: [float(i) for i in t.split(",")], default=[], metavar="S,S", help="takes more pictures of the world, with these pauses in seconds in between")
     parser.add_argument("--plugin", help="FrooxEngine plugin to load, for test content")
+    parser.add_argument("--resolution", default="1600x900", help="size of the window, godot only. unity uses the one it had last time")
     parser.add_argument("--frames", type=int, default=12, help="consecutive pictures for the flicker check")
     parser.add_argument("--timeout", type=int, default=90, help="seconds to wait for loading")
     options = parser.parse_args()

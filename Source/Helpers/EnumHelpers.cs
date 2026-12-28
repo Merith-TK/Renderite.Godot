@@ -30,7 +30,10 @@ public static class EnumHelpers
             SubmeshTopology.Points => RenderingServer.PrimitiveType.Points,
             _ => RenderingServer.PrimitiveType.Triangles,
         };
-    public static bool Supported(this TextureFormat format) => format.ToGodotAll() != (Image.Format)(-1);
+    /// <summary>
+    /// What the host can use for textures. The colors of gaussian splats can be BC7 without asking
+    /// </summary>
+    public static bool Supported(this TextureFormat format) => format is not TextureFormat.BC7 && format.ToGodotAll() != (Image.Format)(-1);
     public static Image.Format ToGodot(this TextureFormat format) => 
         format switch
         {
@@ -48,6 +51,7 @@ public static class EnumHelpers
             TextureFormat.BC1 => Image.Format.Dxt1, //TODO: these names are fucking weird, is this correct?
             TextureFormat.BC2 => Image.Format.Dxt3,
             TextureFormat.BC3 => Image.Format.Dxt5,
+            TextureFormat.BC7 => Image.Format.BptcRgba,
             //TextureFormat.BC4 => Image.Format.RgtcR,
             //TextureFormat.BC5 => Image.Format.RgtcRg,
             TextureFormat.ETC2_RGB => Image.Format.Etc2Rgb8,
@@ -74,6 +78,7 @@ public static class EnumHelpers
             TextureFormat.BC1 => Image.Format.Dxt1, //TODO: these names are fucking weird, is this correct?
             TextureFormat.BC2 => Image.Format.Dxt3,
             TextureFormat.BC3 => Image.Format.Dxt5,
+            TextureFormat.BC7 => Image.Format.BptcRgba,
             //TextureFormat.BC4 => Image.Format.RgtcR,
             //TextureFormat.BC5 => Image.Format.RgtcRg,
             TextureFormat.ETC2_RGB => Image.Format.Etc2Rgb8,

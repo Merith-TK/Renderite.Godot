@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dol56rqci7c4b"
+path="res://.godot/imported/SplatSortSum.glsl-91ac041fddae0a6686cf8f98584dc731.res"
+
+[deps]
+
+source_file="res://Resources/Compute/SplatSortSum.glsl"
+dest_files=["res://.godot/imported/SplatSortSum.glsl-91ac041fddae0a6686cf8f98584dc731.res"]
+
+[params]
+
