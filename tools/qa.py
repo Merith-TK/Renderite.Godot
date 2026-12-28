@@ -8,6 +8,7 @@
   python tools/qa.py godot --click 900,840 clicks there in the open dash and takes more pictures, can be repeated
 
   python tools/qa.py unity --no-dash --plugin <file>    only the world, with test content from a FrooxEngine plugin
+  python tools/qa.py unity --no-dash --later 5,10       and more pictures 5 and 10 s after the first one, for things that move
 
 Results go to .qa/<time>-<renderer>/. The arguments for the game come from "Customize Run Instances" (main_run_args in
 project.godot), so --resonitepath only has to be set there. See QaMode.cs for the renderer's side.
@@ -178,6 +179,9 @@ def run_godot(options):
             time.sleep(1)
             game.settle(3, 30)
         game.send("shot world 1")
+        for i, wait in enumerate(options.later):
+            time.sleep(wait)
+            game.send(f"shot later{i + 1} 1")
         for i, movement in enumerate(options.look):
             game.send("look " + movement.replace(",", " "))
             time.sleep(1)
@@ -304,6 +308,9 @@ def run_unity(options):
         calm = calm + 1 if last is not None and picture.mean() > 1 and abs(picture - last).mean() < 2 else 0
         last = picture
     window_picture(window).save(os.path.join(folder, "world_00.png"))
+    for i, wait in enumerate(options.later):
+        time.sleep(wait)
+        window_picture(window).save(os.path.join(folder, f"later{i + 1}_00.png"))
     # Unity ignores key messages, so this has to be a real key press. never sent unless the game is in front
     if not options.no_dash and user32.GetForegroundWindow() != window:
         user32.SetForegroundWindow(window)
@@ -334,6 +341,7 @@ if __name__ == "__main__":
     parser.add_argument("--key", action="append", default=[], metavar="KEYS", help="keys to press after loading, such as Ctrl+Tab to switch to the next loaded world, godot only")
     parser.add_argument("--look", action="append", default=[], metavar="X,Y", help="mouse movement to look around in the world before opening the dash, takes a picture after each, godot only")
     parser.add_argument("--no-dash", action="store_true", help="don't open the dash, only take pictures of the world")
+    parser.add_argument("--later", type=lambda t: [float(i) for i in t.split(",")], default=[], metavar="S,S", help="takes more pictures of the world, with these pauses in seconds in between")
     parser.add_argument("--plugin", help="FrooxEngine plugin to load, for test content")
     parser.add_argument("--frames", type=int, default=12, help="consecutive pictures for the flicker check")
     parser.add_argument("--timeout", type=int, default=90, help="seconds to wait for loading")

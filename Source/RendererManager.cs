@@ -82,6 +82,7 @@ public partial class RendererManager : Node
             }
         }
 
+        AssetManager.TextureManager.Videos.ResonitePath = resonitePath;
         if (!launchResonite)
         {
             GD.Print(
@@ -115,6 +116,8 @@ public partial class RendererManager : Node
             RenderingServer.ForceSync();
             Thread.Sleep(1);
         }
+        AssetManager.TextureManager.Videos.Stop();
+        AssetManager.TextureManager.Desktops.Stop();
     }
     private volatile bool _closing;
     private int _runningCommands;
@@ -155,6 +158,7 @@ public partial class RendererManager : Node
         _frameStartData.inputs = InputManager.Instance.GetInputState();
         _frameStartData.performance.fps = (float)Performance.GetMonitor(Performance.Monitor.TimeFps);
         //TODO: other performance stats
+        UpdateStreamedTextures(delta);
         PrimaryMessagingManager.SendCommand(_frameStartData);
 
         while (_frameData == null)
@@ -171,6 +175,21 @@ public partial class RendererManager : Node
         }
 
         //DebugDraw();
+    }
+
+    private string _streamedTextureError;
+    private void UpdateStreamedTextures(double delta)
+    {
+        try
+        {
+            AssetManager.TextureManager.Videos.Process(_frameStartData);
+            AssetManager.TextureManager.Desktops.Process(_frameStartData.inputs, delta);
+        }
+        catch (Exception ex) //the host waits for the frame, also if a video can't be shown
+        {
+            if (ex.Message != _streamedTextureError) GD.PushError($"Can't update videos and desktops: {ex}");
+            _streamedTextureError = ex.Message;
+        }
     }
 
     private void HandleFrameUpdate(FrameSubmitData submitData)

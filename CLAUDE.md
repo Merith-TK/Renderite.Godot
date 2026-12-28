@@ -32,6 +32,9 @@ An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the
 - **Lights**: `LightInstance.SetColor` converts unity's brightness and falloff to godot's parameters, also for the lights of particle systems (`LightsBufferInstance`).
 - **Mirrored nodes**: a matrix doesn't tell which axes are negative, `TransformNode.SignedScale` does.
 - **Coordinates**: Unity is left-handed, so X is flipped. In `TransformHelpers`, `ToGodot`/`ToRenderite` convert; the `*Literal` versions don't (use them for scale).
+- **Videos** (`Source/Video/`): `VideoManager` answers the host. Each `VideoPlayer` has a thread that keeps libVLC at the host's position (seeks above 0.3 s, plays up to 5 % faster or slower below that). Pictures go through `VideoFrames` (three buffers, nobody waits) and `VideoTexture` converts them from YUV with a compute shader. `LibVlc` loads the DLLs from `Renderer/Renderite.Renderer_Data/Plugins/x86_64` in the Resonite folder; without them videos stay black. Unity has two players with different colors, rotation and track lists, `LikeUnityPlayer` says which one it would have used. Player threads and VLC callbacks can't use Godot or throw, messages go through `VideoManager.Log`. VLC only takes backslashes in paths.
+- **Desktops** (`Source/Desktop/`): `DisplayList` finds the displays in the order of unity's plugin, `DesktopCapture` watches one with the Desktop Duplication API while a texture uses it, `DesktopManager` uploads the rows that changed. Not rotated and without a cursor, like in unity: the host rotates it.
+- Ids of video and desktop textures are packed with their type and negative, only -1 means no texture (`TextureManager.Get`). Their `Rid` never changes, `StreamedTexture.Show` replaces what's behind it.
 
 ## Building
 
