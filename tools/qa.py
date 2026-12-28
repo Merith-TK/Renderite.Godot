@@ -7,6 +7,8 @@
   python tools/qa.py godot --look 0,300    looks down before opening the dash, can be repeated
   python tools/qa.py godot --click 900,840 clicks there in the open dash and takes more pictures, can be repeated
 
+  python tools/qa.py godot --stereo        VR without a headset or OpenXR: both eyes in the window, with made up controllers
+
   python tools/qa.py unity --no-dash --plugin <file>    only the world, with test content from a FrooxEngine plugin
   python tools/qa.py unity --no-dash --later 5,10       and more pictures 5 and 10 s after the first one, for things that move
 
@@ -20,6 +22,14 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STEAM_APP = "2519830"
+OVERRIDE = "; temporary, from tools/qa.py --stereo. can be deleted\n[xr]\n\nopenxr/enabled=false\nshaders/enabled=true\n"
+
+kernel32 = ctypes.WinDLL("kernel32")
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 
 
 def say(text):
@@ -49,7 +59,7 @@ def godot_path():
 
 
 class Godot:
-    def __init__(self, folder, world, plugin=None, resolution="1600x900"):
+    def __init__(self, folder, world, plugin=None, resolution="1600x900", stereo=None):
         self.folder = folder
         say("building")
         build = subprocess.run(["dotnet", "build", os.path.join(ROOT, "Renderite.Godot.csproj"), "-v", "q", "-clp:ErrorsOnly"], capture_output=True, text=True)
@@ -57,14 +67,24 @@ class Godot:
             sys.exit(build.stdout)
         self.arguments = run_arguments()
         self.started = time.time()
-        arguments = [godot_path(), "--path", ROOT, "--xr-mode", "off", "--windowed", "--resolution", resolution,
-                     "res://Scenes/Main.tscn", "--qa", folder] + self.arguments
+        # "off" also removes the shaders for two eyes, so for those OpenXR is switched off by a temporary settings file instead
+        self.override = os.path.join(ROOT, "override.cfg") if stereo else None
+        self.host = None
+        environment = dict(os.environ)
+        if stereo:
+            if os.path.exists(self.override) and OVERRIDE not in open(self.override, encoding="utf-8").read():
+                sys.exit("there's already an override.cfg, not replacing it")
+            with open(self.override, "w", encoding="utf-8") as f:
+                f.write(OVERRIDE)
+            environment["XR_RUNTIME_JSON"] = os.path.join(folder, "no-runtime.json")  # in case the file is ignored, must not exist
+        arguments = [godot_path(), "--path", ROOT, "--xr-mode", "default" if stereo else "off", "--windowed", "--resolution", resolution,
+                     "res://Scenes/Main.tscn", "--qa", folder] + (["--qa-stereo", stereo] if stereo else []) + self.arguments
         if world:
             arguments += ["-Open", world]
         if plugin:
             arguments += ["-LoadAssembly", os.path.abspath(plugin)]
         self.log = open(os.path.join(folder, "renderer.log"), "w", encoding="utf-8")
-        self.process = subprocess.Popen(arguments, stdout=self.log, stderr=subprocess.STDOUT)
+        self.process = subprocess.Popen(arguments, stdout=self.log, stderr=subprocess.STDOUT, env=environment)
         say(f"started, process {self.process.pid}")
 
     def send(self, command, timeout=60):
@@ -81,6 +101,8 @@ class Godot:
                     text = open(answer, encoding="utf-8").read()
                 except PermissionError:  # still being moved into place
                     continue
+                self.remove_override()  # it's running, so the settings have been read
+                self.find_host()
                 if not text.startswith("ok"):
                     raise RuntimeError(f"{command}: {text}")
                 return text[2:].strip()
@@ -107,8 +129,37 @@ class Godot:
         average, longest, draws = self.send("speed").split()
         return {"averageMs": float(average), "longestMs": float(longest), "drawCalls": int(draws)}
 
+    def remove_override(self):
+        if self.override and os.path.exists(self.override):
+            os.remove(self.override)
+        self.override = None
+
+    def find_host(self):
+        """Keeps a handle of our own Resonite process, so it can't be mixed up with another one later."""
+        if self.host:
+            return
+        with open(os.path.join(self.folder, "renderer.log"), encoding="utf-8", errors="replace") as f:
+            found = re.search(r"^Main process PID: (\d+)", f.read(), re.M)
+        if found:
+            self.host = kernel32.OpenProcess(0x100001, False, int(found[1]))  # SYNCHRONIZE | PROCESS_TERMINATE
+
+    def wait_for_host(self, timeout=60):
+        """It exits after the renderer. Returns the seconds it took, or None if it was stuck and had to be ended."""
+        start = time.time()
+        if not self.host:
+            return 0
+        exited = kernel32.WaitForSingleObject(self.host, timeout * 1000) == 0
+        if not exited:
+            say(f"Resonite didn't exit in {timeout} s after the renderer, ending it")
+            kernel32.TerminateProcess(self.host, 1)
+            kernel32.WaitForSingleObject(self.host, 5000)
+        kernel32.CloseHandle(self.host)
+        self.host = None
+        return round(time.time() - start, 1) if exited else None
+
     def close(self):
         """Returns whether it closed by itself."""
+        self.remove_override()
         clean = False
         if self.process.poll() is None:
             try:
@@ -168,9 +219,33 @@ def summarize_log(folder):
     return dict(sorted(counts.items(), key=lambda i: -i[1]))
 
 
+def run_stereo(game, folder, report):
+    """The renderer only has one eye to save, so these pictures are from the window."""
+    def shot(name):
+        window_picture(window_of(game.process.pid)).save(os.path.join(folder, name + "_stereo.png"))
+
+    def press(action, hand="left_hand", wait=10):
+        game.send(f"input {hand} {action} true")
+        time.sleep(0.2)
+        game.send(f"input {hand} {action} false")
+        time.sleep(2)
+        if wait:
+            game.settle(4, 40, minimum=wait)
+
+    shot("world")
+    report["speed"] = game.speed()
+    press("by_button", "right_hand", 0)  # context menu. not after the dash, whose laser prevents it
+    shot("menu")
+    press("by_button", "right_hand", 0)
+    press("ax_button")  # opens the dash
+    shot("dash")
+    report["speedDash"] = game.speed()
+    game.send("draws dash")
+
+
 def run_godot(options):
     folder = output_folder("godot")
-    game = Godot(folder, options.world, options.plugin, options.resolution)
+    game = Godot(folder, options.world, options.plugin, options.resolution, options.stereo)
     report = {}
     try:
         game.settle(4, options.timeout, minimum=20)
@@ -179,6 +254,9 @@ def run_godot(options):
             time.sleep(1)
             game.settle(3, 30)
         game.send("shot world 1")
+        if options.stereo:
+            run_stereo(game, folder, report)
+            return
         for i, wait in enumerate(options.later):
             time.sleep(wait)
             game.send(f"shot later{i + 1} 1")
@@ -208,6 +286,8 @@ def run_godot(options):
             report[f"speedAfterClick{i + 1}"] = game.speed()
     finally:
         report["closedNormally"] = game.close()
+        report["exitCode"] = f"{game.process.returncode & 0xFFFFFFFF:#x}"  # 0xc0000005 is a crash, also if it was at the very end
+        report["hostExitedAfterSeconds"] = game.wait_for_host()
         report["crashedWhileClosing"] = crashed(folder)
         report["resoniteFailures"] = game.host_failures()
         report["messages"] = summarize_log(folder)
@@ -344,6 +424,7 @@ if __name__ == "__main__":
     parser.add_argument("--later", type=lambda t: [float(i) for i in t.split(",")], default=[], metavar="S,S", help="takes more pictures of the world, with these pauses in seconds in between")
     parser.add_argument("--plugin", help="FrooxEngine plugin to load, for test content")
     parser.add_argument("--resolution", default="1600x900", help="size of the window, godot only. unity uses the one it had last time")
+    parser.add_argument("--stereo", nargs="?", const="index_controller", metavar="CONTROLLER", help="tests VR without a headset: both eyes in the window, with made up controllers, godot only")
     parser.add_argument("--frames", type=int, default=12, help="consecutive pictures for the flicker check")
     parser.add_argument("--timeout", type=int, default=90, help="seconds to wait for loading")
     options = parser.parse_args()

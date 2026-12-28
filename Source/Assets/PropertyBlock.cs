@@ -33,7 +33,10 @@ public class PropertyBlock
         ReleaseTexture(id);
         foreach (var (name, value) in MaterialInstance.TextureParameters(id, entry)) SetValue(name, value);
         if (entry is null) return;
-        Action<TextureEntry> handler = changed => SetValue(MaterialInstance.FlagsParameter(id), (int)changed.Flags);
+        Action<TextureEntry> handler = changed =>
+        {
+            foreach (var (name, value) in MaterialInstance.FlagsParameters(id, changed)) SetValue(name, value);
+        };
         entry.FlagsChanged += handler;
         _textures[id] = (entry, handler);
     }

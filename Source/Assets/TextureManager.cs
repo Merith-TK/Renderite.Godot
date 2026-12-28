@@ -42,6 +42,8 @@ public enum TextureFlags
     FlipV = 1 << 8,
     //mirrors are drawn the other way around, see CameraPortalInstance
     FlipU = 1 << 9,
+    //a mirror that has another texture for the right eye, see RenderTextureEntry.RightEye
+    RightEye = 1 << 10,
 }
 public class TextureEntry
 {
@@ -93,6 +95,26 @@ public class RenderTextureEntry : TextureEntry
         Width = Mathf.Clamp(width, 4, 8192);
         Height = Mathf.Clamp(height, 4, 8192);
         RenderingServer.ViewportSetSize(_viewport, Width, Height);
+        RightEye?.SetSize(width, height);
+    }
+
+    /// <summary>
+    /// What the right eye sees in a mirror. Unity draws both eyes side by side to the same texture. Null until it's needed
+    /// </summary>
+    public RenderTextureEntry RightEye { get; private set; }
+    public RenderTextureEntry GetRightEye()
+    {
+        if (RightEye is not null) return RightEye;
+        var entry = new RenderTextureEntry();
+        entry.SetSize(Width, Height);
+        return RightEye = entry;
+    }
+    public void SetStereo(bool stereo)
+    {
+        var flags = stereo ? Flags | TextureFlags.RightEye : Flags & ~TextureFlags.RightEye;
+        if (flags == Flags) return;
+        Flags = flags;
+        InvokeFlagsChanged();
     }
 
     public void Attach(Rid camera, bool enabled, bool transparent)
@@ -145,7 +167,11 @@ public class RenderTextureEntry : TextureEntry
         InvokeFlagsChanged();
     }
 
-    public void Free() => RenderingServer.FreeRid(_viewport);
+    public void Free()
+    {
+        RightEye?.Free();
+        RenderingServer.FreeRid(_viewport);
+    }
 }
 public class TextureManager
 {
@@ -157,7 +183,7 @@ public class TextureManager
     {
         var entry = GetRenderTexture(command.assetId);
         entry.SetSize(command.size.x, command.size.y);
-        entry.Flags = EnumHelpers.Convert(command.filterMode, command.wrapU, command.wrapV) | TextureFlags.FlipV | (entry.Flags & TextureFlags.FlipU);
+        entry.Flags = EnumHelpers.Convert(command.filterMode, command.wrapU, command.wrapV) | TextureFlags.FlipV | (entry.Flags & (TextureFlags.FlipU | TextureFlags.RightEye));
         entry.InvokeFlagsChanged();
         RendererManager.Instance.BackgroundMessagingManager.SendCommand(new RenderTextureResult { assetId = command.assetId, instanceChanged = true });
     }
