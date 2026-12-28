@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Godot;
 
 namespace Renderite.Godot.Source;
@@ -67,6 +68,9 @@ public enum ShaderVariant
     ParticleBillboards  = 0b00000000_10000000_00000000_00000000,
     ParticleMeshes      = 0b00000001_00000000_00000000_00000000,
     ParticleTrails      = 0b00000001_10000000_00000000_00000000,
+
+    //opaque, but unity draws it after gaussian splats, see SplatMarks
+    SplatMark           = 0b00000010_00000000_00000000_00000000,
 }
 
 public static class ShaderVariantBits
@@ -116,6 +120,8 @@ public class ShaderInstance
             field = value;
             _colorUniforms = null;
             _particleShader = null;
+            CanMarkSplats = value is not null && !AlwaysTransparent.IsMatch(value);
+            CanMarkSplatsAsCutout = CanMarkSplats && (!value.Contains("SetAlpha(") || value.Contains("SetAlphaCutout("));
             ParsePasses();
         }
     }
@@ -157,6 +163,17 @@ public class ShaderInstance
     /// Whether unity never uses deferred rendering for it, see ReflectionProbes
     /// </summary>
     public bool ProbesPerObject { get; private set; }
+
+    /// <summary>
+    /// False for shaders that godot always draws as transparent. The ones where it depends are handled in ResoniteSplatMark.gdshaderinc
+    /// </summary>
+    public bool CanMarkSplats { get; private set; }
+    /// <summary>
+    /// The same with the blend mode for cutouts, which some shaders draw as transparent
+    /// </summary>
+    public bool CanMarkSplatsAsCutout { get; private set; }
+    private static readonly Regex AlwaysTransparent =
+        new(@"\bALPHA\s*=|hint_(screen|depth)_texture|render_mode[^;]*\b(depth_draw_never|depth_test_disabled|blend_(add|sub|mul|premul_alpha))\b");
 
     private const string PassesDirective = "// RENDERITE_PASSES ";
 
@@ -306,6 +323,8 @@ public class ShaderInstance
             if (particles > 0 && (variant & ShaderVariant.ParticlesMask) is not ShaderVariant.ParticleMeshes) code.Append("#define RENDERITE_PARTICLES_ONLY_UV\n");
 
             code.Append(particles > 0 ? _particleShader ??= ParticleShader.Convert(BaseShader) : BaseShader);
+            if ((variant & ShaderVariant.SplatMark) != 0)
+                code.Append($"\n#define SPLAT_MARK {Splats.SplatMarks.Value}\n#include \"res://Resources/ShaderIncs/ResoniteSplatMark.gdshaderinc\"\n");
             value.Shader.Code = code.ToString();
             LastCompiled = Time.GetTicksMsec();
         }

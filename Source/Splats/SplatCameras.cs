@@ -13,6 +13,7 @@ public static class SplatCameras
     private static readonly Dictionary<Rid, SplatEffect> Effects = new();
     private static SplatEffect _default;
     private static bool _enabled;
+    public static bool Enabled => _enabled;
 
     /// <summary>
     /// ViewContexts calls this for every change of a cull mask
@@ -58,7 +59,7 @@ public static class SplatCameras
             }
             foreach (var (camera, mask) in Masks) Apply(camera, mask);
         }
-        _default.Enabled = enabled;
+        if (_default is not null) _default.Enabled = enabled;
         foreach (var effect in Effects.Values) effect.Enabled = enabled;
     }
 }
