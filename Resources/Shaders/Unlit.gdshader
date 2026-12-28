@@ -63,7 +63,7 @@ void fragment()
     #endif
 
     #if defined(_POLARUV)
-    vec4 col = _ApplyTextureProfile(_SampleTextureGrad(_Tex_Nearest, _Tex_Anisotropic, _Tex_Linear, uv, _Tex_Flags, uvddx, uvddy), _Tex_Flags, _Tex_Decoded);
+    vec4 col = _ApplyTextureProfile(_SampleTextureGrad(_Tex_Nearest, _Tex_Anisotropic, _Tex_Clamped, uv, _Tex_Flags, uvddx, uvddy), _Tex_Flags, _Tex_Decoded);
     #else
     vec4 col = SampleTexture(Tex, uv);
     #endif

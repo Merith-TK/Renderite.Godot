@@ -22,6 +22,10 @@ An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the
 - **Stencil**: godot's `stencil_mode` has no read/write masks and one reference for comparing and writing. Resonite's nested UI masks need the masks, `MaterialInstance.ConvertNestedMask` maps them to other values. Opaque materials that read stencil are drawn as transparent (`ResoniteStencil.gdshaderinc`).
 - **Closing**: other threads must not use godot after `RendererManager._ExitTree`, that crashes or hangs.
 - **Depth offset**: `Offset[_OffsetFactor],[_OffsetUnits]` is emulated by `ResoniteDepthOffset.gdshaderinc`, compiled in only for materials with an offset (`ShaderVariant.DepthOffset`). A shader that writes `DEPTH` has to contain a `discard` too, otherwise godot's depth prepass ignores it.
+- **UI masks**: where an inner mask ends, `MeshInstance.RestoreMasks` draws the outer ones again (invisible), because godot can't remove only the inner one from the stencil buffer.
+- **Filters**: godot's screen texture has no transparent objects. For cameras with a selective render list (the dash), `FilterBackdrop` draws what's behind a filter to a texture of its own. Filters in the world still only see opaque objects.
+- **Bounds**: `RenderBoundingBox.extents` is half of the size. Skinned meshes get theirs from the host, relative to the root bone.
+- **Texture wrapping**: godot's samplers can't change their wrap mode, so each texture has a repeating and a clamping one (`ResoniteTextureHelpers.gdshaderinc`). `SampleTexture` only works in `fragment()`, use `SampleTextureLod` in `vertex()`.
 - **Property blocks**: Unity's per renderer material overrides, UI images get their texture this way. Godot has no equivalent for textures, so `MaterialInstance.Acquire` keeps a copy of the material per `PropertyBlock`.
 - **Coordinates**: Unity is left-handed, so X is flipped. In `TransformHelpers`, `ToGodot`/`ToRenderite` convert; the `*Literal` versions don't (use them for scale).
 

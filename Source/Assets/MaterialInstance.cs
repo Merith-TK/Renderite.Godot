@@ -236,7 +236,8 @@ public class MaterialInstance
             if (compare == StencilCompare.Always && !write) compare = null;
         }
 
-        if (ConvertNestedMask() is { } nested) (compare, write, reference) = nested;
+        var mask = default(NestedMask);
+        if (ConvertNestedMask() is { } nested) (compare, write, reference, mask) = nested;
 
         ShaderVariant variant = 0;
         if (compare.HasValue)
@@ -245,8 +246,25 @@ public class MaterialInstance
             variant |= (ShaderVariant)(reference << ShaderVariantBits.StencilRefShift);
             if (write) variant |= ShaderVariant.StencilWrite;
         }
+        var maskChanged = Mask != mask;
+        Mask = mask;
         ChangeBaseShader(variant, ShaderVariant.StencilMask);
+        if (maskChanged) ShaderChanged?.Invoke(this);
     }
+
+    /// <param name="Level">0 if the material isn't part of a nested UI mask, 1 for the outermost</param>
+    /// <param name="Type">What it does with the mask</param>
+    public readonly record struct NestedMask(int Level, NestedMaskType Type);
+    public enum NestedMaskType
+    {
+        Content,
+        Start,
+        End,
+    }
+    /// <summary>
+    /// See ConvertNestedMask
+    /// </summary>
+    public NestedMask Mask { get; private set; }
 
     /// <summary>
     /// Masks in resonite's UI can contain others. Each level has its own stencil bit, so level n has the reference 2^n - 1:
@@ -256,24 +274,28 @@ public class MaterialInstance
     ///
     /// Godot has no read/write masks, so level n is 256 - n in the buffer instead, and 0 is still outside of everything. That way
     /// "outer level, but not outside" is a single comparison (code &lt;= buffer).
-    /// Removing an inner mask isn't possible like that, since it would also add the outer one outside of it. It stays until the
-    /// outermost mask is removed, which only matters if something of the outer level is drawn over it later
+    /// Removing an inner mask isn't possible like that, since it would also add the outer one outside of it. Instead MeshInstance
+    /// draws the outer masks again at that point
     /// </summary>
     /// <returns>null if this isn't such a mask</returns>
-    private (StencilCompare? compare, bool write, int reference)? ConvertNestedMask()
+    private (StencilCompare? compare, bool write, int reference, NestedMask mask)? ConvertNestedMask()
     {
         if (StencilRef is not (1 or 3 or 7 or 15 or 31 or 63 or 127)) return null;
         var outer = StencilRef >> 1;
         var outermost = outer == 0;
-        var code = 256 - System.Numerics.BitOperations.PopCount((uint)StencilRef);
+        var level = System.Numerics.BitOperations.PopCount((uint)StencilRef);
+        var code = 256 - level;
+        var start = new NestedMask(level, NestedMaskType.Start);
+        var content = new NestedMask(level, NestedMaskType.Content);
+        var end = new NestedMask(level, NestedMaskType.End);
         return (StencilComp, StencilOp) switch
         {
-            (8, 2) when outermost && StencilWriteMask == 1 => (StencilCompare.Always, true, code),
+            (8, 2) when outermost && StencilWriteMask == 1 => (StencilCompare.Always, true, code, start),
             (3, 2) when StencilReadMask == outer && StencilWriteMask == StencilRef =>
-                (outermost ? StencilCompare.Always : StencilCompare.LessOrEqual, true, code),
-            (3, 0) when StencilReadMask == StencilRef => outermost ? (StencilCompare.NotEqual, false, 0) : (StencilCompare.Equal, false, code),
+                (outermost ? StencilCompare.Always : StencilCompare.LessOrEqual, true, code, start),
+            (3, 0) when StencilReadMask == StencilRef => outermost ? (StencilCompare.NotEqual, false, 0, content) : (StencilCompare.Equal, false, code, content),
             (3, 1) when StencilReadMask == StencilRef && StencilWriteMask == StencilRef - outer =>
-                outermost ? (StencilCompare.Always, true, 0) : (null, false, 0),
+                outermost ? (StencilCompare.Always, true, 0, end) : (null, false, 0, end),
             _ => null,
         };
     }
@@ -327,7 +349,8 @@ public class MaterialInstance
         var name = MaterialManager.PropertyIdMap[id].ToString();
         var rid = entry?.Rid ?? new Rid();
         yield return ($"{name}_Nearest", rid);
-        yield return ($"{name}_Linear", rid);
+        yield return ($"{name}_Linear", rid); //cubemaps and volumes
+        yield return ($"{name}_Clamped", rid);
         yield return ($"{name}_Anisotropic", rid);
         yield return (FlagsParameter(id), entry is not null ? (int)entry.Flags : 0);
     }
@@ -357,6 +380,7 @@ public class MaterialInstance
             UseBlendMode = false;
             SetShaderRid(field?.GetShader(Variant) ?? new Rid());
             old?.Return(Variant); //after the materials stopped using it
+            UpdateInvisibleShader();
             //the new shader can declare different properties as colors
             _ = field?.ColorUniforms;
             lock (_lock)
@@ -376,6 +400,18 @@ public class MaterialInstance
     /// </summary>
     public event Action<MaterialInstance> ShaderChanged;
     public MeshVariant MeshVariant => Shader?.MeshVariant ?? MeshVariant.Default;
+
+    /// <summary>
+    /// What a filter reads instead of the screen, see FilterBackdrop. An empty rid goes back to the screen
+    /// </summary>
+    public void SetBackdrop(Rid texture)
+    {
+        if (_backdrop == texture) return;
+        _backdrop = texture;
+        SetParam("_FilterBackdrop", texture);
+        SetParam("_HasFilterBackdrop", texture != new Rid());
+    }
+    private Rid _backdrop;
     public bool Instantiated;
     
     public ShaderVariant Variant;
@@ -411,7 +447,31 @@ public class MaterialInstance
         if (Shader is null) return;
         SetShaderRid(Shader.GetShader(Variant));
         Shader.Return(oldVariant);
+        UpdateInvisibleShader();
     }
+
+    /// <summary>
+    /// The shader of invisible copies (see Acquire), only for materials that start a mask. It's prepared here because shaders
+    /// aren't made on the main thread
+    /// </summary>
+    private void UpdateInvisibleShader()
+    {
+        var shader = Mask.Type is NestedMaskType.Start ? Shader : null;
+        var variant = Variant | ShaderVariant.ColorMaskNone;
+        if (shader == _invisibleShader && (shader is null || variant == _invisibleVariant)) return;
+        var (oldShader, oldVariant) = (_invisibleShader, _invisibleVariant);
+        (_invisibleShader, _invisibleVariant) = (shader, variant);
+        var rid = shader?.GetShader(variant) ?? new Rid();
+        lock (_lock)
+        {
+            _invisibleShaderRid = rid;
+            foreach (var material in _copies.Where(i => i.Invisible).SelectMany(i => i.Passes)) RenderingServer.MaterialSetShader(material, rid);
+        }
+        oldShader?.Return(oldVariant);
+    }
+    private ShaderInstance _invisibleShader;
+    private ShaderVariant _invisibleVariant;
+    private Rid _invisibleShaderRid;
 
     /// <summary>
     /// The godot materials for one property block (or none): one per pass of multi pass shaders (ShaderInstance.PassValues),
@@ -420,6 +480,7 @@ public class MaterialInstance
     private class Copy
     {
         public PropertyBlock Block;
+        public bool Invisible;
         public Rid[] Passes;
         public int Users;
     }
@@ -440,19 +501,20 @@ public class MaterialInstance
     /// <summary>
     /// The material with a property block applied. Every call needs a call to Release later. Main thread only
     /// </summary>
-    public Rid Acquire(PropertyBlock block)
+    /// <param name="invisible">Only writes the stencil. For materials that start a mask</param>
+    public Rid Acquire(PropertyBlock block, bool invisible = false)
     {
-        if (block is null) return MaterialRid;
+        if (block is null && !invisible) return MaterialRid;
         _ = Shader?.ColorUniforms;
         lock (_lock)
         {
-            var copy = _copies.Find(i => i.Block == block);
+            var copy = _copies.Find(i => i.Block == block && i.Invisible == invisible);
             if (copy is null)
             {
-                copy = new Copy { Block = block, Passes = [RenderingServer.MaterialCreate()] };
-                block.Changed += OnBlockChanged;
+                copy = new Copy { Block = block, Invisible = invisible, Passes = [RenderingServer.MaterialCreate()] };
+                if (block is not null) block.Changed += OnBlockChanged;
                 _copies.Add(copy);
-                RenderingServer.MaterialSetShader(copy.Passes[0], _shaderRid);
+                RenderingServer.MaterialSetShader(copy.Passes[0], ShaderOf(copy));
                 ApplyParams(copy, copy.Passes[0]);
                 UpdatePasses(copy);
                 UpdatePassPriorities(copy);
@@ -461,15 +523,15 @@ public class MaterialInstance
             return copy.Passes[0];
         }
     }
-    public void Release(PropertyBlock block)
+    public void Release(PropertyBlock block, bool invisible = false)
     {
-        if (block is null) return;
+        if (block is null && !invisible) return;
         lock (_lock)
         {
-            var copy = _copies.Find(i => i.Block == block);
+            var copy = _copies.Find(i => i.Block == block && i.Invisible == invisible);
             if (copy is null || --copy.Users > 0) return;
             _copies.Remove(copy);
-            block.Changed -= OnBlockChanged;
+            if (block is not null) block.Changed -= OnBlockChanged;
             foreach (var material in copy.Passes) RenderingServer.FreeRid(material);
         }
     }
@@ -478,10 +540,11 @@ public class MaterialInstance
         var converted = ConvertColor(name, value);
         lock (_lock)
         {
-            if (_copies.Find(i => i.Block == block) is not { } copy) return;
-            foreach (var material in copy.Passes) RenderingServer.MaterialSetParam(material, name, converted);
+            //the handler is added once per copy, setting it twice doesn't matter
+            foreach (var material in _copies.Where(i => i.Block == block).SelectMany(i => i.Passes)) RenderingServer.MaterialSetParam(material, name, converted);
         }
     }
+    private Rid ShaderOf(Copy copy) => copy.Invisible ? _invisibleShaderRid : _shaderRid;
 
     private void ApplyParams(Copy copy, Rid material)
     {
@@ -495,7 +558,7 @@ public class MaterialInstance
         lock (_lock)
         {
             _shaderRid = shader;
-            foreach (var material in _copies.SelectMany(i => i.Passes)) RenderingServer.MaterialSetShader(material, shader);
+            foreach (var material in _copies.Where(i => !i.Invisible).SelectMany(i => i.Passes)) RenderingServer.MaterialSetShader(material, shader);
         }
     }
 
@@ -533,7 +596,7 @@ public class MaterialInstance
             copy.Passes = old.Take(count).Concat(Enumerable.Range(0, Mathf.Max(count - old.Length, 0)).Select(_ =>
             {
                 var material = RenderingServer.MaterialCreate();
-                RenderingServer.MaterialSetShader(material, _shaderRid);
+                RenderingServer.MaterialSetShader(material, ShaderOf(copy));
                 ApplyParams(copy, material);
                 return material;
             })).ToArray();

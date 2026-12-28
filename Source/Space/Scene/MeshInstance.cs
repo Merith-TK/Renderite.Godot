@@ -94,6 +94,7 @@ public class MeshInstance : AssetSceneInstance
         }
         if (InstanceRid != NullRid)
         {
+            Register();
             if (SortingOrder != 0)
                 foreach (var mat in Materials)
                     if (mat is not null) mat.IgnorePriority = true;
@@ -158,6 +159,138 @@ public class MeshInstance : AssetSceneInstance
         _layers = [];
         _currentBase = null; //force the base to be set again
     }
+
+    //renderers that start or end a nested UI mask (MaterialInstance.ConvertNestedMask), and ones with a filter
+    private static readonly Dictionary<TransformNode, HashSet<MeshInstance>> MaskStarts = new();
+    private static readonly HashSet<MeshInstance> MaskEnds = [];
+    public static readonly HashSet<MeshInstance> Filters = [];
+    private TransformNode _maskNode;
+    private void Register()
+    {
+        var node = Materials.Any(i => i?.Mask.Type is MaterialInstance.NestedMaskType.Start) ? Base : null;
+        if (node != _maskNode)
+        {
+            if (_maskNode is not null && MaskStarts.TryGetValue(_maskNode, out var old) && old.Remove(this) && old.Count == 0) MaskStarts.Remove(_maskNode);
+            _maskNode = node;
+            if (node is not null)
+            {
+                if (!MaskStarts.TryGetValue(node, out var starts)) MaskStarts[node] = starts = [];
+                starts.Add(this);
+            }
+        }
+
+        if (Materials.Any(i => i?.Mask is { Type: MaterialInstance.NestedMaskType.End, Level: > 1 })) MaskEnds.Add(this);
+        else if (MaskEnds.Remove(this)) ClearRestoredMasks();
+
+        if (Materials.Any(i => i?.Shader?.IsFilter ?? false)) Filters.Add(this);
+        else Filters.Remove(this);
+    }
+
+    /// <summary>
+    /// Another drawing of an outer mask, where an inner one ends
+    /// </summary>
+    private class RestoredMask
+    {
+        public Rid Instance;
+        public MaterialInstance Material;
+        public PropertyBlock Block;
+        public (Rid mesh, Rid material, Transform3D transform, float offset, uint layers, bool visible) State;
+    }
+    private readonly List<RestoredMask> _restoredMasks = [];
+
+    /// <summary>
+    /// Godot can't remove an inner UI mask from the stencil buffer. The masks around it are drawn again (invisible) instead, from
+    /// the outermost to the innermost, which replaces it. Resonite puts the renderers of a mask on a child of the outer one's
+    /// node. Called every frame, after everything else has been updated
+    /// </summary>
+    public static void RestoreMasks()
+    {
+        foreach (var mesh in MaskEnds) mesh.UpdateRestoredMasks();
+    }
+    private void UpdateRestoredMasks()
+    {
+        var level = Materials.Max(i => i?.Mask.Type is MaterialInstance.NestedMaskType.End ? i.Mask.Level : 0);
+        var outer = new (MeshInstance mesh, int surface)[level]; //by level, the first is unused
+        if (InstanceValid && Base.IsVisibleInTree())
+            for (var node = Base.GetParent() as TransformNode; node is not null; node = node.GetParent() as TransformNode)
+            {
+                if (!MaskStarts.TryGetValue(node, out var starts)) continue;
+                foreach (var mesh in starts)
+                {
+                    if (!mesh.InstanceValid) continue;
+                    for (var i = 0; i < mesh.Materials.Length; i++)
+                        if (mesh.Materials[i]?.Mask is { Type: MaterialInstance.NestedMaskType.Start } mask && mask.Level < level && outer[mask.Level].mesh is null)
+                            outer[mask.Level] = (mesh, i);
+                }
+                if (outer.Length > 1 && outer[1].mesh is not null) break;
+            }
+
+        var count = 0;
+        for (var i = 1; i < level; i++)
+        {
+            var (mesh, surface) = outer[i];
+            if (mesh is null) continue;
+            if (count == _restoredMasks.Count)
+            {
+                var added = new RestoredMask { Instance = RenderingServer.InstanceCreate() };
+                RenderingServer.InstanceSetScenario(added.Instance, Main.Scenario);
+                RenderingServer.InstanceGeometrySetCastShadowsSetting(added.Instance, RenderingServer.ShadowCastingSetting.Off);
+                _restoredMasks.Add(added);
+            }
+            var restored = _restoredMasks[count++];
+            var material = mesh.Materials[surface];
+            var block = mesh.PropertyBlocks.ElementAtOrDefault(surface);
+            var rid = restored.State.material;
+            if (material != restored.Material || block != restored.Block)
+            {
+                rid = material.Acquire(block, true);
+                restored.Material?.Release(restored.Block, true);
+                (restored.Material, restored.Block) = (material, block);
+            }
+            var state = (mesh.Mesh.GetLayerMesh(mesh.MeshVariant, Mathf.Min(surface, mesh.Mesh.SurfaceCount - 1)), rid, mesh.Base.GlobalTransform,
+                SortingOffset(count), LayerMask, true);
+            Apply(restored, state);
+        }
+        for (; count < _restoredMasks.Count; count++) Apply(_restoredMasks[count], _restoredMasks[count].State with { visible = false });
+    }
+    private static void Apply(RestoredMask mask, (Rid mesh, Rid material, Transform3D transform, float offset, uint layers, bool visible) state)
+    {
+        var old = mask.State;
+        if (state == old) return;
+        mask.State = state;
+        if (state.mesh != old.mesh) RenderingServer.InstanceSetBase(mask.Instance, state.mesh);
+        //setting the mesh resets it
+        if (state.mesh != old.mesh || state.material != old.material) RenderingServer.InstanceSetSurfaceOverrideMaterial(mask.Instance, 0, state.material);
+        if (state.transform != old.transform) RenderingServer.InstanceSetTransform(mask.Instance, state.transform);
+        if (state.offset != old.offset) RenderingServer.InstanceSetPivotData(mask.Instance, state.offset, false);
+        if (state.layers != old.layers) RenderingServer.InstanceSetLayerMask(mask.Instance, state.layers);
+        if (state.visible != old.visible) RenderingServer.InstanceSetVisible(mask.Instance, state.visible);
+    }
+    private void ClearRestoredMasks()
+    {
+        foreach (var mask in _restoredMasks)
+        {
+            RenderingServer.FreeRid(mask.Instance);
+            mask.Material?.Release(mask.Block, true);
+        }
+        _restoredMasks.Clear();
+    }
+
+    /// <summary>
+    /// Bits of the cameras that draw this for a filter in front of it, see FilterBackdrop
+    /// </summary>
+    public uint BackdropMask
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (InstanceRid != NullRid) UpdateLayerMask();
+        }
+    }
+    private uint LayerMask => Base.LayerMask | BackdropMask;
+
     protected override void UpdateTransform()
     {
         base.UpdateTransform();
@@ -165,8 +298,8 @@ public class MeshInstance : AssetSceneInstance
     }
     protected override void UpdateLayerMask()
     {
-        RenderingServer.InstanceSetLayerMask(InstanceRid, Base.LayerMask);
-        foreach (var layer in _layers) RenderingServer.InstanceSetLayerMask(layer, Base.LayerMask);
+        RenderingServer.InstanceSetLayerMask(InstanceRid, LayerMask);
+        foreach (var layer in _layers) RenderingServer.InstanceSetLayerMask(layer, LayerMask);
     }
     protected override void OnVisibilityChanged()
     {
@@ -236,6 +369,7 @@ public class MeshInstance : AssetSceneInstance
         PropertyBlocks = [];
         SetMaterials(_ => { });
         WatchMaterials();
+        Register();
         _currentBase = null;
     }
 }

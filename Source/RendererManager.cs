@@ -186,6 +186,7 @@ public partial class RendererManager : Node
 
             var spaceToRemove = Spaces[id];
             spaceToRemove.Visible = false;
+            spaceToRemove.Cleanup();
             spaceToRemove.QueueFree();
             Spaces.Remove(id);
         }
@@ -226,6 +227,9 @@ public partial class RendererManager : Node
         //like in unity there's no overlay layer in VR
         var overlayTransform = HeadOutputManager.Instance.OverlayTransform;
         foreach (var space in Spaces.Values) space.UpdateOverlayLayers(overlayTransform, !submitData.vrActive);
+
+        FilterBackdrop.Update(Spaces.Values);
+        MeshInstance.RestoreMasks();
 
         if (submitData.outputState is not null)
             InputManager.Instance.Handle(submitData.outputState);

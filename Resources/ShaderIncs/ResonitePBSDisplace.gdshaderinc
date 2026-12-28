@@ -41,10 +41,10 @@ void vertex()
     #endif
 
     #if defined(OBJECT_POS_OFFSET) || defined(VERTEX_POS_OFFSET)
-    uv += SampleSTTexture(PositionOffsetMap, position).xy * _PositionOffsetMagnitude.xy;
+    uv += SampleTextureLod(PositionOffsetMap, TransformTex(position, _PositionOffsetMap_ST), 0.0).xy * _PositionOffsetMagnitude.xy;
     #endif
 
-    float vertOffset = SampleSTTexture(VertexOffsetMap, uv).x * _VertexOffsetMagnitude + _VertexOffsetBias;
+    float vertOffset = SampleTextureLod(VertexOffsetMap, TransformTex(uv, _VertexOffsetMap_ST), 0.0).x * _VertexOffsetMagnitude + _VertexOffsetBias;
     VERTEX += NORMAL * vertOffset;
     #endif
 }

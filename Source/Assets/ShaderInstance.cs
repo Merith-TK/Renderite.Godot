@@ -164,6 +164,10 @@ public class ShaderInstance
         ["XSToon2.0_WireframeOverride_A2C"] = MeshVariant.Barycentric,
     };
     public MeshVariant MeshVariant;
+    /// <summary>
+    /// Whether it changes what's behind it on the screen (unity's GrabPass), see ResoniteFilter.gdshaderinc
+    /// </summary>
+    public bool IsFilter;
 
     public void Return(ShaderVariant variant)
     {

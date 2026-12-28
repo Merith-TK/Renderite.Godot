@@ -3,7 +3,8 @@
 // Unity grabs the screen behind the filter with a GrabPass, either once per frame into _BackgroundTexture (the regular
 // filters) or once per object into _GrabTexture (the _PerObject variants). Godot only has hint_screen_texture, which is a
 // copy of the opaque pass (+ sky) taken before transparent objects are drawn, so both variants behave the same here, and
-// filters don't see transparent objects or other filters behind them.
+// filters don't see transparent objects or other filters behind them. The exception is UI drawn by a camera that only draws
+// some objects, like the dash: there FilterBackdrop.cs draws what's behind the filter to _FilterBackdrop.
 //
 // Define before including:
 // - FILTER_USE_DEPTH: declares the scene depth texture and _DepthDivisor (unity's _FADE_DEPTH), FILTER_DEPTH_DIVISOR
@@ -26,14 +27,32 @@ render_mode unshaded;
 // no mipmaps, unity's grab texture doesn't have them (and they'd break the pixelate filter's derivatives)
 uniform sampler2D _FilterScreenTexture : hint_screen_texture, filter_linear, repeat_disable;
 
-#define GrabScreen(uv) texture(_FilterScreenTexture, uv)
+uniform sampler2D _FilterBackdrop : filter_linear, repeat_disable;
+uniform bool _HasFilterBackdrop = false;
+
+vec4 GrabScreen(vec2 uv)
+{
+    return _HasFilterBackdrop ? textureLod(_FilterBackdrop, uv, 0.0) : texture(_FilterScreenTexture, uv);
+}
+
+// unity replaces the pixel including its alpha, so transparent parts of the UI stay transparent. godot always writes an alpha of
+// 1 if there's no blending. so this blends (one, one minus alpha), and subtracts what remains of the pixel
+#if BLEND_MODE == 0
+render_mode blend_premul_alpha;
+#ifndef COLOR_MASK_NONE
+#define FilterAlpha(c) ALPHA = 1.0; if (_HasFilterBackdrop) { ALPHA = saturate((c).a); ALBEDO -= GrabScreen(SCREEN_UV).rgb * (1.0 - ALPHA); }
+#endif
+#endif
+#ifndef FilterAlpha
+#define FilterAlpha(c)
+#endif
 
 uniform vec4 _Rect = vec4(0.0, 0.0, 1.0, 1.0);
 DefineRectClip
 
 #define FilterVertex StartRectClip
 #define FilterClip DoRectClip(_Rect);
-#define FilterOutput(c) ALBEDO = (c).rgb; ApplyColorMask
+#define FilterOutput(c) vec4 _filtered = c; ALBEDO = _filtered.rgb; ApplyColorMask FilterAlpha(_filtered)
 
 #ifdef FILTER_USE_DEPTH
 uniform sampler2D _FilterDepthTexture : hint_depth_texture, filter_nearest, repeat_disable;

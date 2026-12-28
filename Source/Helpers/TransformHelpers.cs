@@ -83,9 +83,17 @@ public static class TransformHelpers
     public static Aabb ToGodot(this RenderBoundingBox boundingBox)
     {
         var center = boundingBox.center.ToGodot();
-        var size = boundingBox.extents.ToGodotLiteral();
-        var topCorner = center - (size * 0.5f);
-        return new Aabb(topCorner, size);
+        var extents = boundingBox.extents.ToGodotLiteral(); //half of the size
+        return new Aabb(center - extents, extents * 2f);
+    }
+    /// <summary>
+    /// Converts a Godot Aabb to a RenderBoundingBox, accounting for the flipped X axis
+    /// </summary>
+    public static RenderBoundingBox ToRenderite(this Aabb box)
+    {
+        var center = box.GetCenter();
+        var extents = box.Size * 0.5f;
+        return new RenderBoundingBox(new RenderVector3(-center.X, center.Y, center.Z), new RenderVector3(extents.X, extents.Y, extents.Z));
     }
     /// <summary>
     /// Converts a RenderMatrix4x4 to a Godot Transform3D, accounting for the flipped X axis
