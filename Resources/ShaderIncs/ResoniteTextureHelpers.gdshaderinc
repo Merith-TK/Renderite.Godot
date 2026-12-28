@@ -27,8 +27,8 @@ float PingPong(float value)
 {
     return abs(mod(value + 1.0, 2.0) - 1.0);
 }
-// size: of the mip level that gets sampled. the samplers always repeat, so anything else has to stay half a texel away from
-// the edges, or it would blend with the opposite one
+// size: of the mip level that gets sampled. for the samplers that repeat, so anything else has to stay half a texel away from
+// the edges, or it would blend with the opposite one. see _ClampedCoordinates for the other one
 vec2 WrapCoordinates(vec2 uv, int flags, ivec2 size)
 {
     vec2 edge = 0.5 / vec2(size);
@@ -197,24 +197,74 @@ vec4 _ApplyTextureProfile(vec4 c, int flags, bool decoded)
     return c;
 }
 
-vec4 _SampleTexture(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 uv, int flags)
+// Anisotropic textures have mipmaps, and the smaller the mip the further it reaches over the edge. Staying half a texel away
+// from it like WrapCoordinates isn't enough then, the opposite edge would still show up as a thin line. So those use a sampler
+// that clamps, unless both directions repeat.
+bool _HasClampedEdge(int flags)
 {
-    vec2 wrapped = WrapCoordinates(uv, flags, textureSize(linear, 0));
+    return (flags & TFUWrap) != TFUWrapRepeat || (flags & TFVWrap) != TFVWrapRepeat;
+}
+
+// coordinates for the clamping sampler, which takes care of TF*WrapClamp by itself
+vec2 _ClampedCoordinates(vec2 uv, int flags)
+{
+    int uWrap = flags & TFUWrap;
+    int vWrap = flags & TFVWrap;
+
+    if (uWrap == TFUWrapRepeat) uv.x = fract(uv.x);
+    else if (uWrap == TFUWrapMirror) uv.x = PingPong(uv.x);
+    else if (uWrap == TFUWrapMirrorOnce) uv.x = PingPong(clamp(uv.x, -1.0, 2.0));
+
+    if (vWrap == TFVWrapRepeat) uv.y = fract(uv.y);
+    else if (vWrap == TFVWrapMirror) uv.y = PingPong(uv.y);
+    else if (vWrap == TFVWrapMirrorOnce) uv.y = PingPong(clamp(uv.y, -1.0, 2.0));
+
+    if ((flags & TFFlipV) != 0) uv.y = 1.0 - uv.y;
+    return uv;
+}
+
+vec4 _SampleAnisotropicGrad(sampler2D anisotropic, sampler2D clamped, vec2 uv, int flags, vec2 ddx, vec2 ddy)
+{
+    if (!_HasClampedEdge(flags)) return textureGrad(anisotropic, WrapCoordinates(uv, flags, ivec2(1)), ddx, ddy);
+
+    bool repeatU = (flags & TFUWrap) == TFUWrapRepeat;
+    bool repeatV = (flags & TFVWrap) == TFVWrapRepeat;
+    if (repeatU || repeatV)
+    {
+        // only one direction repeats, and a sampler can't do both here. so the clamping one is only used where the sampled area
+        // reaches the edge that needs it
+        vec2 size = vec2(textureSize(anisotropic, 0));
+        vec2 reach = (max(length(ddx * size), length(ddy * size)) + 1.0) / size;
+        vec2 wrapped = WrapCoordinates(uv, flags, textureSize(anisotropic, 0));
+        bool nearEdge = repeatU ? min(wrapped.y, 1.0 - wrapped.y) < reach.y : min(wrapped.x, 1.0 - wrapped.x) < reach.x;
+        if (!nearEdge) return textureGrad(anisotropic, wrapped, ddx, ddy);
+    }
+    return textureGrad(clamped, _ClampedCoordinates(uv, flags), ddx, ddy);
+}
+
+// linear textures only use the largest mip, so they don't need a sampler of their own
+// fragment() only, use SampleTextureLod in vertex()
+vec4 _SampleTexture(sampler2D nearest, sampler2D anisotropic, sampler2D clamped, vec2 uv, int flags)
+{
     int filter = flags & TFFilter;
     if (filter == TFFilterLinear)
     {
-        return texture(linear, wrapped);
+        return textureLod(anisotropic, WrapCoordinates(uv, flags, textureSize(anisotropic, 0)), 0.0);
     }
     if (filter == TFFilterNearest)
     {
-        return texture(nearest, wrapped);
+        return texture(nearest, WrapCoordinates(uv, flags, textureSize(nearest, 0)));
     }
-    return texture(anisotropic, wrapped);
+    if (!_HasClampedEdge(flags))
+    {
+        return texture(anisotropic, WrapCoordinates(uv, flags, ivec2(1)));
+    }
+    return _SampleAnisotropicGrad(anisotropic, clamped, uv, flags, dFdx(uv), dFdy(uv));
 }
 
-vec4 _SampleSTTexture(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 uv, int flags, vec4 st)
+vec4 _SampleSTTexture(sampler2D nearest, sampler2D anisotropic, sampler2D clamped, vec2 uv, int flags, vec4 st)
 {
-    return _SampleTexture(nearest, anisotropic, linear, TransformTex(uv, st), flags);
+    return _SampleTexture(nearest, anisotropic, clamped, TransformTex(uv, st), flags);
 }
 
 vec3 UnpackScaleNormal(vec4 packednormal, float bumpScale)
@@ -244,39 +294,38 @@ vec3 BlendNormals(vec3 n1, vec3 n2)
     return normalize(vec3(n1.xy + n2.xy, n1.z*n2.z));
 }
 
-vec4 _SampleTextureLod(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 uv, int flags, float lod)
+vec4 _SampleTextureLod(sampler2D nearest, sampler2D anisotropic, sampler2D clamped, vec2 uv, int flags, float lod)
 {
-    vec2 wrapped = WrapCoordinates(uv, flags, max(textureSize(linear, 0) >> ivec2(int(max(lod, 0.0))), ivec2(1)));
     int filter = flags & TFFilter;
-    if (filter == TFFilterLinear)
-    {
-        return textureLod(linear, wrapped, lod);
-    }
     if (filter == TFFilterNearest)
     {
-        return textureLod(nearest, wrapped, lod);
+        return textureLod(nearest, WrapCoordinates(uv, flags, textureSize(nearest, 0)), 0.0);
     }
-    return textureLod(anisotropic, wrapped, lod);
+    if (filter == TFFilterLinear) lod = 0.0;
+    else if ((flags & TFUWrap) != TFUWrapRepeat && (flags & TFVWrap) != TFVWrapRepeat)
+    {
+        return textureLod(clamped, _ClampedCoordinates(uv, flags), lod);
+    }
+    return textureLod(anisotropic, WrapCoordinates(uv, flags, max(textureSize(anisotropic, 0) >> ivec2(int(max(lod, 0.0))), ivec2(1))), lod);
 }
 
-vec4 _SampleTextureGrad(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 uv, int flags, vec2 ddx, vec2 ddy)
+vec4 _SampleTextureGrad(sampler2D nearest, sampler2D anisotropic, sampler2D clamped, vec2 uv, int flags, vec2 ddx, vec2 ddy)
 {
-    vec2 wrapped = WrapCoordinates(uv, flags, textureSize(linear, 0));
     int filter = flags & TFFilter;
     if (filter == TFFilterLinear)
     {
-        return textureGrad(linear, wrapped, ddx, ddy);
+        return textureLod(anisotropic, WrapCoordinates(uv, flags, textureSize(anisotropic, 0)), 0.0);
     }
     if (filter == TFFilterNearest)
     {
-        return textureGrad(nearest, wrapped, ddx, ddy);
+        return textureLod(nearest, WrapCoordinates(uv, flags, textureSize(nearest, 0)), 0.0);
     }
-    return textureGrad(anisotropic, wrapped, ddx, ddy);
+    return _SampleAnisotropicGrad(anisotropic, clamped, uv, flags, ddx, ddy);
 }
 
 // unity's SampleTex2Dpolar: applies the ST and picks the smaller derivatives on either side of the angle wrap,
 // so the seam where the angle wraps around doesn't drop to the smallest mip. fragment() only
-vec4 _SamplePolarTexture(sampler2D nearest, sampler2D anisotropic, sampler2D linear, vec2 polarUv, int flags, vec4 st)
+vec4 _SamplePolarTexture(sampler2D nearest, sampler2D anisotropic, sampler2D clamped, vec2 polarUv, int flags, vec4 st)
 {
     polarUv = polarUv * st.xy + st.zw;
     vec2 coord1 = vec2(fmod((abs(polarUv.x) + 0.5), 1.0), polarUv.y); // fmod is a macro, keep the parentheses
@@ -289,7 +338,7 @@ vec4 _SamplePolarTexture(sampler2D nearest, sampler2D anisotropic, sampler2D lin
         ddx0 = ddx1;
         ddy0 = ddy1;
     }
-    return _SampleTextureGrad(nearest, anisotropic, linear, polarUv, flags, ddx0, ddy0);
+    return _SampleTextureGrad(nearest, anisotropic, clamped, polarUv, flags, ddx0, ddy0);
 }
 
 #define STData(T) \
@@ -298,7 +347,7 @@ uniform vec4 _##T##_ST = vec4(1.0,1.0,0.0,0.0);
 #define ColorTexture2D(T) \
 \
 uniform sampler2D _##T##_Nearest : source_color, filter_nearest, repeat_enable; \
-uniform sampler2D _##T##_Linear : source_color, filter_linear, repeat_enable; \
+uniform sampler2D _##T##_Clamped : source_color, filter_linear_mipmap_anisotropic, repeat_disable; \
 uniform sampler2D _##T##_Anisotropic : source_color, filter_linear_mipmap_anisotropic, repeat_enable; \
 uniform int _##T##_Flags; \
 const bool _##T##_Decoded = true;
@@ -306,7 +355,7 @@ const bool _##T##_Decoded = true;
 #define ColorTexture2DWhite(T) \
 \
 uniform sampler2D _##T##_Nearest : source_color, filter_nearest, repeat_enable, hint_default_white; \
-uniform sampler2D _##T##_Linear : source_color, filter_linear, repeat_enable, hint_default_white; \
+uniform sampler2D _##T##_Clamped : source_color, filter_linear_mipmap_anisotropic, repeat_disable, hint_default_white; \
 uniform sampler2D _##T##_Anisotropic : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white; \
 uniform int _##T##_Flags; \
 const bool _##T##_Decoded = true;
@@ -314,7 +363,7 @@ const bool _##T##_Decoded = true;
 #define ColorTexture2DBlack(T) \
 \
 uniform sampler2D _##T##_Nearest : source_color, filter_nearest, repeat_enable, hint_default_black; \
-uniform sampler2D _##T##_Linear : source_color, filter_linear, repeat_enable, hint_default_black; \
+uniform sampler2D _##T##_Clamped : source_color, filter_linear_mipmap_anisotropic, repeat_disable, hint_default_black; \
 uniform sampler2D _##T##_Anisotropic : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_black; \
 uniform int _##T##_Flags; \
 const bool _##T##_Decoded = true;
@@ -322,7 +371,7 @@ const bool _##T##_Decoded = true;
 #define ColorTexture2DTransparent(T) \
 \
 uniform sampler2D _##T##_Nearest : source_color, filter_nearest, repeat_enable, hint_default_transparent; \
-uniform sampler2D _##T##_Linear : source_color, filter_linear, repeat_enable, hint_default_transparent; \
+uniform sampler2D _##T##_Clamped : source_color, filter_linear_mipmap_anisotropic, repeat_disable, hint_default_transparent; \
 uniform sampler2D _##T##_Anisotropic : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_transparent; \
 uniform int _##T##_Flags; \
 const bool _##T##_Decoded = true;
@@ -330,7 +379,7 @@ const bool _##T##_Decoded = true;
 #define MapTexture2D(T) \
 \
 uniform sampler2D _##T##_Nearest : filter_nearest, repeat_enable; \
-uniform sampler2D _##T##_Linear : filter_linear, repeat_enable; \
+uniform sampler2D _##T##_Clamped : filter_linear_mipmap_anisotropic, repeat_disable; \
 uniform sampler2D _##T##_Anisotropic : filter_linear_mipmap_anisotropic, repeat_enable; \
 uniform int _##T##_Flags; \
 const bool _##T##_Decoded = false;
@@ -339,7 +388,7 @@ const bool _##T##_Decoded = false;
 #define NormalTexture2D(T) \
 \
 uniform sampler2D _##T##_Nearest : hint_normal, filter_nearest, repeat_enable; \
-uniform sampler2D _##T##_Linear : hint_normal, filter_linear, repeat_enable; \
+uniform sampler2D _##T##_Clamped : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable; \
 uniform sampler2D _##T##_Anisotropic : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable; \
 uniform int _##T##_Flags; \
 const bool _##T##_Decoded = false;
@@ -347,7 +396,7 @@ const bool _##T##_Decoded = false;
 #define MapTexture2DOne(T) \
 \
 uniform sampler2D _##T##_Nearest : filter_nearest, repeat_enable, hint_default_white; \
-uniform sampler2D _##T##_Linear : filter_linear, repeat_enable, hint_default_white; \
+uniform sampler2D _##T##_Clamped : filter_linear_mipmap_anisotropic, repeat_disable, hint_default_white; \
 uniform sampler2D _##T##_Anisotropic : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white; \
 uniform int _##T##_Flags; \
 const bool _##T##_Decoded = false;
@@ -355,15 +404,15 @@ const bool _##T##_Decoded = false;
 #define MapTexture2DZero(T) \
 \
 uniform sampler2D _##T##_Nearest : filter_nearest, repeat_enable, hint_default_transparent; \
-uniform sampler2D _##T##_Linear : filter_linear, repeat_enable, hint_default_transparent; \
+uniform sampler2D _##T##_Clamped : filter_linear_mipmap_anisotropic, repeat_disable, hint_default_transparent; \
 uniform sampler2D _##T##_Anisotropic : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_transparent; \
 uniform int _##T##_Flags; \
 const bool _##T##_Decoded = false;
 
-#define SampleSTTexture(T, uv) _ApplyTextureProfile(_SampleSTTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags, _##T##_ST), _##T##_Flags, _##T##_Decoded)
-#define SampleSTTextureData(T, data, uv) _ApplyTextureProfile(_SampleSTTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags, _##data##_ST), _##T##_Flags, _##T##_Decoded)
-#define SampleTexture(T, uv) _ApplyTextureProfile(_SampleTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv##, _##T##_Flags), _##T##_Flags, _##T##_Decoded)
+#define SampleSTTexture(T, uv) _ApplyTextureProfile(_SampleSTTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Clamped, uv##, _##T##_Flags, _##T##_ST), _##T##_Flags, _##T##_Decoded)
+#define SampleSTTextureData(T, data, uv) _ApplyTextureProfile(_SampleSTTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Clamped, uv##, _##T##_Flags, _##data##_ST), _##T##_Flags, _##T##_Decoded)
+#define SampleTexture(T, uv) _ApplyTextureProfile(_SampleTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Clamped, uv##, _##T##_Flags), _##T##_Flags, _##T##_Decoded)
 // samples an explicit mip level (unity tex2Dlod), for vertex shaders and UVs with discontinuities
-#define SampleTextureLod(T, uv, lod) _ApplyTextureProfile(_SampleTextureLod(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, uv, _##T##_Flags, lod), _##T##_Flags, _##T##_Decoded)
+#define SampleTextureLod(T, uv, lod) _ApplyTextureProfile(_SampleTextureLod(_##T##_Nearest, _##T##_Anisotropic, _##T##_Clamped, uv, _##T##_Flags, lod), _##T##_Flags, _##T##_Decoded)
 // polar uv from PolarUV(), with the texture's ST applied (unity SampleTex2Dpolar)
-#define SamplePolarSTTexture(T, polarUv) _ApplyTextureProfile(_SamplePolarTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Linear, polarUv, _##T##_Flags, _##T##_ST), _##T##_Flags, _##T##_Decoded)
+#define SamplePolarSTTexture(T, polarUv) _ApplyTextureProfile(_SamplePolarTexture(_##T##_Nearest, _##T##_Anisotropic, _##T##_Clamped, polarUv, _##T##_Flags, _##T##_ST), _##T##_Flags, _##T##_Decoded)

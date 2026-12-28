@@ -13,7 +13,7 @@ uniform float _VertexOffsetBias = 0.0;
 
 void vertex()
 {
-    float vertOffset = SampleSTTexture(VertexOffsetMap, UV).x * _VertexOffsetMagnitude + _VertexOffsetBias;
+    float vertOffset = SampleTextureLod(VertexOffsetMap, TransformTex(UV, _VertexOffsetMap_ST), 0.0).x * _VertexOffsetMagnitude + _VertexOffsetBias;
     VERTEX += NORMAL * vertOffset;
 }
 

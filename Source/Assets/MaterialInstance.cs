@@ -327,7 +327,8 @@ public class MaterialInstance
         var name = MaterialManager.PropertyIdMap[id].ToString();
         var rid = entry?.Rid ?? new Rid();
         yield return ($"{name}_Nearest", rid);
-        yield return ($"{name}_Linear", rid);
+        yield return ($"{name}_Linear", rid); //cubemaps and volumes
+        yield return ($"{name}_Clamped", rid);
         yield return ($"{name}_Anisotropic", rid);
         yield return (FlagsParameter(id), entry is not null ? (int)entry.Flags : 0);
     }
