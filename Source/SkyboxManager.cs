@@ -27,6 +27,15 @@ public static class SkyboxManager
         return true;
     }
 
+    /// <summary>
+    /// Only for closing: the sky must not use a material that's freed
+    /// </summary>
+    public static void Reset()
+    {
+        if (_initialized) RenderingServer.SkySetMaterial(_sky, _defaultMaterial);
+        _initialized = false;
+    }
+
     public static void Apply(int materialAssetId)
     {
         if (!Initialize()) return;
