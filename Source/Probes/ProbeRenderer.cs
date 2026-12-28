@@ -88,7 +88,7 @@ public static class ProbeRenderer
         {
             RenderingServer.ViewportSetSize(_viewports[i], _current.Size, _current.Size);
             RenderingServer.CameraSetPerspective(_cameras[i], 90f, Mathf.Max(state.nearClip, 1e-3f), Mathf.Max(state.farClip, state.nearClip + 1e-3f));
-            RenderingServer.CameraSetCullMask(_cameras[i], state.skyboxOnly ? 0 : TransformNode.DefaultMask);
+            RenderingServer.CameraSetCullMask(_cameras[i], TransformNode.ProbeCameraMask | (state.skyboxOnly ? 0 : TransformNode.DefaultMask));
             RenderingServer.CameraSetEnvironment(_cameras[i], isColor ? _environment.GetRid() : new Rid());
         }
         foreach (var node in _current.Excluded)

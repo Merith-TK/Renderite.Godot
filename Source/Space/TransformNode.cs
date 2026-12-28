@@ -41,6 +41,10 @@ public partial class TransformNode : Node3D
     /// </summary>
     public const uint ExcludedMask = 8;
     /// <summary>
+    /// Nothing is on this layer. It tells shaders that a reflection probe is being rendered, see ResoniteProbes.gdshaderinc
+    /// </summary>
+    public const uint ProbeCameraMask = 1u << 31;
+    /// <summary>
     /// Everything on the screen
     /// </summary>
     public const uint ScreenMask = DefaultMask | OverlayMask | PrivateMask | ExcludedMask;

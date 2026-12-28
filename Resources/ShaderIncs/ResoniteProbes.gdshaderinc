@@ -75,12 +75,13 @@ vec3 AmbientLight(vec3 normal)
     return max(vec3(dot(n, renderite_ambient_r * n), dot(n, renderite_ambient_g * n), dot(n, renderite_ambient_b * n)), vec3(0.0));
 }
 
-// in fragment(), after ROUGHNESS has been set. both normals are in view space
+// in fragment(), after ROUGHNESS has been set. both normals are in view space. like in unity there are no reflections in the pictures for probes,
+// those cameras can be recognized by a layer (TransformNode.ProbeCameraMask)
 #define ApplyProbes(reflection_normal, ambient_normal) \
     if (renderite_probe_count >= 0) \
     { \
         vec3 probe_direction = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, reflection_normal), 0.0)).xyz; \
-        RADIANCE = vec4(ProbeReflection((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, probe_direction, ROUGHNESS), 1.0); \
+        RADIANCE = vec4((CAMERA_VISIBLE_LAYERS & 0x80000000u) != 0u ? vec3(0.0) : ProbeReflection((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, probe_direction, ROUGHNESS), 1.0); \
         IRRADIANCE = vec4(AmbientLight((INV_VIEW_MATRIX * vec4(ambient_normal, 0.0)).xyz), 1.0); \
     }
 

@@ -20,6 +20,9 @@ public class ReflectionProbeInstance : SceneInstance
     private ProbeCubemap _rendered;
     private bool _isRendering;
     private Action<bool> _nextRequest;
+    private ulong _requestTime;
+    private Action _whenFinished;
+    private ulong _firstFrame;
 
     /// <summary>
     /// Changes with the content of the cubemap
@@ -42,6 +45,16 @@ public class ReflectionProbeInstance : SceneInstance
         _uploaded = _state.type is ReflectionProbeType.Baked && _state.cubemapAssetId >= 0
             ? RendererManager.Instance.AssetManager.TextureManager.Cubemaps.GetValueOrDefault(_state.cubemapAssetId)
             : null;
+        if (_whenFinished is { } finish && Engine.GetProcessFrames() - _firstFrame >= RenderFrames)
+        {
+            _whenFinished = null;
+            finish();
+        }
+        if (!_isRendering && _nextRequest is { } request && CanStart)
+        {
+            _nextRequest = null;
+            Render(request);
+        }
         if (_hasState && IsRealtime && !_isRendering && Base.IsVisibleInTree()) Render(null);
     }
 
@@ -51,22 +64,46 @@ public class ReflectionProbeInstance : SceneInstance
     /// <param name="finished">Gets whether it worked</param>
     public void Request(Action<bool> finished)
     {
-        if (_isRendering) _nextRequest = finished;
-        else Render(finished);
+        _nextRequest = finished;
+        _requestTime = Time.GetTicksMsec();
     }
+    /// <summary>
+    /// Things are invisible until their shaders have been compiled, which takes no time in unity. The host asks for a render when a world
+    /// has just appeared, and then never again, so that has to wait until everything is there
+    /// </summary>
+    private bool CanStart
+    {
+        get
+        {
+            var time = Time.GetTicksMsec();
+            return time - _requestTime > MaxWait || time - ShaderInstance.LastCompiled > 200;
+        }
+    }
+    private const ulong MaxWait = 10000;
+
+    /// <summary>
+    /// How many frames unity takes for it. Realtime probes would cost more if they were faster
+    /// </summary>
+    private uint RenderFrames => _state.timeSlicingMode switch
+    {
+        ReflectionProbeTimeSlicingMode.AllFacesAtOnce => 9,
+        ReflectionProbeTimeSlicingMode.IndividualFaces => 14,
+        _ => 1,
+    };
 
     private void Render(Action<bool> finished)
     {
         _isRendering = true;
+        _firstFrame = Engine.GetProcessFrames();
         ProbeRenderer.Add(new ProbeRenderJob(Base, _state, _state.resolution, _state.HDR, GetTarget, result =>
         {
-            _isRendering = false;
             if (!Initialized) return; //removed in the meantime
             if (result is not null) _renderCount++;
-            finished?.Invoke(result is not null);
-            if (_nextRequest is not { } next) return;
-            _nextRequest = null;
-            Render(next);
+            _whenFinished = () =>
+            {
+                _isRendering = false;
+                finished?.Invoke(result is not null);
+            };
         }, []));
     }
     private ProbeCubemap GetTarget()

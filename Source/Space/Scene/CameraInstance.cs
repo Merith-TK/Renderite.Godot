@@ -15,7 +15,7 @@ namespace Renderite.Godot.Source.Scene;
 public class CameraInstance : SceneInstance
 {
     //layer mask bits of selective cameras, see TransformNode.LayerMask
-    private const uint SelectiveMasks = ~TransformNode.ScreenMask;
+    private const uint SelectiveMasks = ~(TransformNode.ScreenMask | TransformNode.ProbeCameraMask);
     private static uint _usedMasks;
 
     private Rid _camera;

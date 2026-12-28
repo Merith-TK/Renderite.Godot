@@ -92,6 +92,10 @@ public class ShaderInstance
     }
     private readonly Dictionary<ShaderVariant, InternalShader> _shaderMap = new();
     static ShaderInstance() => GlobalLighting.Initialize();
+    /// <summary>
+    /// When a shader was compiled the last time, in milliseconds since the start. While a world loads that goes on for seconds
+    /// </summary>
+    public static ulong LastCompiled { get; private set; }
 
     /// <summary>
     /// Unity source file name followed by the enabled keywords
@@ -130,6 +134,7 @@ public class ShaderInstance
             var parameters = RenderingServer.GetShaderParameterList(shader.GetRid());
             UsesProbes = parameters.Any(i => i["name"].AsString() == ReflectionProbes.CountParameter);
             ProbesPerObject = parameters.Any(i => i["name"].AsString() == ReflectionProbes.PerObjectParameter);
+            LastCompiled = Time.GetTicksMsec();
             _colorUniforms = parameters
                 .Where(i => i["type"].AsInt32() == (int)global::Godot.Variant.Type.Color).Select(i => i["name"].AsStringName()).ToHashSet();
             return _colorUniforms;
@@ -260,6 +265,7 @@ public class ShaderInstance
 
                 code.Append(BaseShader);
                 value.Shader.Code = code.ToString();
+                LastCompiled = Time.GetTicksMsec();
             }
             _shaderMap[variant] = value;
         }
