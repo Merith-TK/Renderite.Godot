@@ -89,9 +89,11 @@ public class ReflectionProbeInstance : SceneInstance
             //the rotation and scale of the node don't matter
             var position = Base.GlobalPosition;
             var size = _state.boxSize.ToGodotLiteral();
-            return new ProbeValues(texture, IsSrgb, new Aabb(position - size * 0.5f, size), position, _state.useBoxProjection, new Color(_state.intensity, 0f, 0f).SrgbToLinear().R, _state.importance, Mathf.Max(_state.blendDistance, 0f), _order);
+            return new ProbeValues(texture, IsSrgb, new Aabb(position - size * 0.5f, size), position, _state.useBoxProjection, GetBrightness(_state.intensity), _state.importance, Mathf.Max(_state.blendDistance, 0f), _order);
         }
     }
+    //unity converts it like a color, and uses a simpler formula above 1
+    private static float GetBrightness(float intensity) => intensity > 1f ? Mathf.Pow(intensity, 2.2f) : new Color(Mathf.Max(intensity, 0f), 0f, 0f).SrgbToLinear().R;
     private bool IsSrgb => _uploaded is not null && (_uploaded.Flags & TextureFlags.Profile) == TextureFlags.ProfileSRGB;
 
     /// <summary>

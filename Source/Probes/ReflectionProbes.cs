@@ -174,6 +174,7 @@ public static class ReflectionProbes
             if (end[i] < start[i]) return 0f;
             if (bounds.Size[i] > 0f) covered *= (end[i] - start[i]) / bounds.Size[i];
         }
-        return covered;
+        //so touching the edge from inside counts as inside
+        return covered > 0.9999f ? 1f : covered;
     }
 }

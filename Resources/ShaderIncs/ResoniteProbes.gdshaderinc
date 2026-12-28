@@ -32,7 +32,9 @@ vec3 _SampleProbe(samplerCube probe, mat4 data, vec3 position, vec3 direction, f
     {
         // where the reflected ray leaves the box, seen from the center (BoxProjectedCubemapDirection)
         vec3 d = normalize(direction);
-        vec3 distances = mix((data[0].xyz - position) / d, (data[1].xyz - position) / d, greaterThan(d, vec3(0.0)));
+        // unity's deferred rendering uses a larger box, which includes everything that the probe is blended on
+        float extra = data[3].y > 0.5 ? 0.0 : data[3].z;
+        vec3 distances = mix((data[0].xyz - extra - position) / d, (data[1].xyz + extra - position) / d, greaterThan(d, vec3(0.0)));
         direction = position - data[2].xyz + d * min(distances.x, min(distances.y, distances.z));
     }
     vec3 color = textureLod(probe, direction * vec3(-1.0, 1.0, 1.0), level).rgb;
