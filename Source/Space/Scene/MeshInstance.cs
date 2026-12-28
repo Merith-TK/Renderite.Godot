@@ -82,7 +82,7 @@ public class MeshInstance : AssetSceneInstance
     private Rid[] _layers = [];
     protected IReadOnlyList<Rid> Layers => _layers;
     private int LayerCount => Mesh is null ? 0 : Mathf.Max(Mesh.SurfaceCount, Materials.Length);
-    private bool NeedsLayers() => LayerCount > 1 && (IsOrdered || Materials.Count(IsTransparent) > 1);
+    private bool NeedsLayers() => LayerCount > 1 && (IsOrdered || LayerCount > MeshAsset.MaxSurfaces || Materials.Count(IsTransparent) > 1);
     //godot also draws opaque materials that don't write depth with the transparent ones
     private static bool IsTransparent(MaterialInstance material) => material is not null
         && (material.RenderQueue > 2500 || material.Type is MaterialRenderType.Transparent || (material.Variant & ShaderVariant.ZWriteMask) is ShaderVariant.ZWriteOff);

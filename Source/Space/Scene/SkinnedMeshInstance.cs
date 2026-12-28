@@ -67,6 +67,11 @@ public class SkinnedMeshInstance : MeshInstance
     protected override void OnMeshChanged()
     {
         base.OnMeshChanged();
+        if (Mesh is null)
+        {
+            ReleaseDeformed();
+            return;
+        }
         if (Mesh.AssetID != NullRid) RenderingServer.InstanceAttachSkeleton(InstanceRid, SkeletonRid); //TODO is this needed
         UpdateAllTransforms();
     }

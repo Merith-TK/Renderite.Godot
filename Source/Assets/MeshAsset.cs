@@ -928,6 +928,14 @@ public class MeshAsset
                 if (use8Bones) form |= RenderingServer.ArrayFormat.FlagUse8BoneWeights;
             }
 
+            //unity refuses these, and one of them shouldn't lose the whole mesh
+            for (var i = 0; i < indexList.Count; i++)
+                if (indexList[i].Length == 0 || indexList[i].Any(index => index < 0 || index >= vertCount))
+                {
+                    GD.Print($"Submesh {i} has no or invalid indices");
+                    indexList[i] = new int[6]; //draws nothing, as triangles and as lines
+                }
+
             content.Blendshapes = usesPosition ? MeshBlendshapes.Read(meshBuffer) : null;
             if (KeepsArrays(indexList.Count, vertCount, boneCount > 0) || content.Blendshapes is not null)
                 content.Surfaces = SplitSurfaces(baseArray, indexList, form);
