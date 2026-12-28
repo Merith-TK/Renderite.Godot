@@ -78,6 +78,10 @@ public partial class RendererManager : Node
             {
                 AddChild(new QaMode(args[++i]));
             }
+            else if (arg == Vr.FakeHeadset.Argument && QaMode.Enabled)
+            {
+                AddChild(new Vr.FakeHeadset(args[++i]));
+            }
             else if (arg.Contains("noautolaunch"))
             {
                 launchResonite = false;

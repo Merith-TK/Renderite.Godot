@@ -121,6 +121,15 @@ public partial class QaMode : Node
             case "look":
                 Input.ParseInputEvent(new InputEventMouseMotion { Device = Device, Relative = new Vector2(command[1].ToFloat(), command[2].ToFloat()) });
                 return "";
+            case "input": //input left_hand ax_button true, needs --stereo
+                Vr.FakeHeadset.Instance.SetInput(command[1], command[2], command[3]);
+                await WaitForHost();
+                return "";
+            case "controller": //controller left_hand x y z pitch yaw roll, in the room of the user
+                var numbers = command.Skip(2).Select(i => i.ToFloat()).ToArray();
+                Vr.FakeHeadset.Instance.MoveController(command[1], new Vector3(numbers[0], numbers[1], numbers[2]), new Vector3(numbers[3], numbers[4], numbers[5]));
+                await WaitForHost();
+                return "";
             case "shot":
                 return await Capture(command[1], command[2].ToInt());
             case "draws":
