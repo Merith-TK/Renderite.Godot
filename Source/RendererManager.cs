@@ -42,6 +42,7 @@ public partial class RendererManager : Node
     {
         base._Ready();
         Instance = this;
+        RenderingServer.FramePreDraw += OnFramePreDraw;
         var args = OS.GetCmdlineArgs();
 
         GD.Print("Starting...");
@@ -104,6 +105,7 @@ public partial class RendererManager : Node
     public override void _ExitTree()
     {
         base._ExitTree();
+        RenderingServer.FramePreDraw -= OnFramePreDraw;
         _bootstrapper?.Stop();
 
         //the messaging threads run until the process ends. a command that waits for the rendering server when godot closes would
@@ -171,6 +173,15 @@ public partial class RendererManager : Node
         }
 
         //DebugDraw();
+    }
+
+    /// <summary>
+    /// Unlike in HandleFrameUpdate, every node has its final transform and has told others about it
+    /// </summary>
+    private void OnFramePreDraw()
+    {
+        if (!_initFinalized) return;
+        LodGroupInstance.UpdateAll(Spaces.Values, HeadOutputManager.Instance);
     }
 
     private void HandleFrameUpdate(FrameSubmitData submitData)

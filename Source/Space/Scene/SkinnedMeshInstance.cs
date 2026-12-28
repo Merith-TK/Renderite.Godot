@@ -114,6 +114,8 @@ public class SkinnedMeshInstance : MeshInstance
         var node = GodotObject.IsInstanceValid(_rootBone) ? _rootBone : Base;
         SetBounds(node.GlobalTransform.AffineInverse() * bounds);
     }
+    public override (TransformNode node, Aabb bounds)? LocalBounds =>
+        _bounds is { } bounds ? (GodotObject.IsInstanceValid(_rootBone) ? _rootBone : Base, bounds) : base.LocalBounds;
     private void RootBoneOnGlobalTransformChanged(TransformNode obj) => UpdateBounds();
     private void UpdateBounds()
     {

@@ -12,7 +12,7 @@ namespace Renderite.Godot.Source.Scene;
 /// A camera that draws to a render texture. The main camera is in HeadOutputManager
 /// </summary>
 //TODO: excluded objects without a selective render list, several cameras for one texture, viewport rects, shadows, post processing
-public class CameraInstance : SceneInstance
+public class CameraInstance : SceneInstance, ILodCamera
 {
     //layer mask bits of selective cameras, see TransformNode.LayerMask
     private const uint SelectiveMasks = ~(TransformNode.DefaultMask | TransformNode.OverlayMask);
@@ -34,7 +34,7 @@ public class CameraInstance : SceneInstance
     {
         _state = state;
         SetSelective(selective, excluded);
-        RenderingServer.CameraSetCullMask(_camera, _mask != 0 ? _mask : TransformNode.DefaultMask);
+        UpdateCullMask();
 
         var texture = state.renderTextureAssetId < 0 ? null : RendererManager.Instance.AssetManager.TextureManager.GetRenderTexture(state.renderTextureAssetId);
         if (texture != _texture)
@@ -47,6 +47,33 @@ public class CameraInstance : SceneInstance
         UpdateTransform();
         _transparent = state.clearMode is not CameraClearMode.Skybox && !HasOpaqueBackground;
         _texture?.Attach(_camera, state.enabled, _transparent);
+    }
+
+    private uint CullMask => _mask != 0 ? _mask : TransformNode.DefaultMask;
+    private void UpdateCullMask()
+    {
+        RenderingServer.CameraSetCullMask(_camera, CullMask | _lodMask);
+    }
+
+    private uint _lodMask;
+    uint ILodCamera.LodMask
+    {
+        get => _mask != 0 ? _mask : _lodMask; //selective cameras already have a bit of their own
+        set
+        {
+            _lodMask = value;
+            UpdateCullMask();
+        }
+    }
+    LodView? ILodCamera.LodView
+    {
+        get
+        {
+            if (!_state.enabled || _texture is null || !Base.IsVisibleInTree()) return null;
+            var orthographic = _state.projection is CameraProjection.Orthographic;
+            var halfHeight = orthographic ? _state.orthographicSize * Scale : Mathf.Tan(Mathf.DegToRad(Mathf.Clamp(_state.fieldOfView, 1f, 179f)) * 0.5f);
+            return new LodView(Base.GlobalPosition, halfHeight, orthographic, CullMask);
+        }
     }
 
     /// <summary>
@@ -64,7 +91,7 @@ public class CameraInstance : SceneInstance
         {
             var last = _backdrops[^1];
             _backdrops.RemoveAt(_backdrops.Count - 1);
-            _usedMasks &= ~last.Mask;
+            ReturnMask(last.Mask);
             last.Free();
         }
         while (_backdrops.Count < filters.Length)
@@ -80,13 +107,17 @@ public class CameraInstance : SceneInstance
         }
         return _backdrops;
     }
-    private static uint TakeMask()
+    /// <summary>
+    /// Reserves a bit of the layer mask, or returns 0 if there's none left
+    /// </summary>
+    public static uint TakeMask()
     {
         var free = SelectiveMasks & ~_usedMasks;
         var mask = free & (~free + 1); //lowest bit
         _usedMasks |= mask;
         return mask;
     }
+    public static void ReturnMask(uint mask) => _usedMasks &= ~mask;
 
     private bool HasOpaqueBackground => _state.clearMode is CameraClearMode.Color && _state.backgroundColor.w >= 1f;
     private void UpdateBackground()
@@ -128,16 +159,23 @@ public class CameraInstance : SceneInstance
     }
     private void FreeMask()
     {
-        _usedMasks &= ~_mask;
+        ReturnMask(_mask);
         _mask = 0;
     }
 
     protected override void UpdateTransform() => SetView(_camera);
+    private float Scale
+    {
+        get
+        {
+            var scale = _state.useTransformScale ? Base.GlobalBasis.Scale.Abs().Dot(Vector3.One) / 3f : 1f;
+            return float.IsNaN(scale) ? 1e-5f : Mathf.Clamp(scale, 1e-5f, 1e6f);
+        }
+    }
     private void SetView(Rid camera)
     {
         var transform = Base.GlobalTransform;
-        var scale = _state.useTransformScale ? transform.Basis.Scale.Abs().Dot(Vector3.One) / 3f : 1f;
-        scale = float.IsNaN(scale) ? 1e-5f : Mathf.Clamp(scale, 1e-5f, 1e6f);
+        var scale = Scale;
         var near = Mathf.Clamp(_state.nearClip * scale, 1e-4f, 1e6f);
         var far = Mathf.Clamp(_state.farClip * scale, near + 1e-4f, 1e6f);
         //TODO: panoramic
@@ -155,6 +193,7 @@ public class CameraInstance : SceneInstance
 
     public override void Cleanup()
     {
+        LodCameras.Release(this);
         _texture?.Detach(_camera);
         _texture = null;
         SetSelective([], []);
