@@ -85,7 +85,19 @@ public class RenderTextureEntry : TextureEntry
         Height = Mathf.Clamp(height, 4, 8192);
         RenderingServer.ViewportSetSize(_viewport, Width, Height);
         if (_canvas.IsValid) Update();
+        else if (!_direct.IsValid) Clear();
         RightEye?.SetSize(width, height);
+    }
+
+    /// <summary>
+    /// The graphics card doesn't clear the memory of a new texture, and it can take a while until a camera draws to it
+    /// </summary>
+    private void Clear()
+    {
+        RenderingServer.ViewportSetDisable3D(_viewport, true);
+        RenderingServer.ViewportSetTransparentBackground(_viewport, true);
+        RenderingServer.ViewportSetClearMode(_viewport, RenderingServer.ViewportClearMode.Always);
+        RenderingServer.ViewportSetUpdateMode(_viewport, RenderingServer.ViewportUpdateMode.Once);
     }
 
     /// <summary>
@@ -139,8 +151,10 @@ public class RenderTextureEntry : TextureEntry
         Update();
     }
 
+    private bool _freed;
     private void Update()
     {
+        if (_freed) return; //cameras can outlive their texture
         var drawing = _cameras.Where(i => i.Enabled).OrderBy(i => i.Target.Depth).ToList();
         var first = drawing.FindLastIndex(i => i.Target.Overwrites);
         if (first > 0) drawing.RemoveRange(0, first);
@@ -265,6 +279,7 @@ public class RenderTextureEntry : TextureEntry
     {
         RightEye?.Free();
         ClearLayers();
+        _freed = true;
         RenderingServer.FreeRid(_viewport);
     }
 }

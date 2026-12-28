@@ -65,4 +65,5 @@ openxr/enabled=true
 openxr/default_action_map="uid://cwgi2fq7yqn2k"
 openxr/startup_alert=false
 openxr/extensions/hand_tracking=true
+openxr/extensions/user_presence=true
 shaders/enabled=true

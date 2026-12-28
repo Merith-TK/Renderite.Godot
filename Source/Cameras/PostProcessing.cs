@@ -18,6 +18,11 @@ public static class PostProcessing
     private static readonly float[] BloomLevels = [0.010f, 0.016f, 0.003f];
     private const int GodotLevels = 7;
     /// <summary>
+    /// Godot only calculates levels above 0.01, but adds all above 0.0001. The ones between would show whatever was in the graphics
+    /// memory, so the levels are larger and GlowIntensity makes up for it
+    /// </summary>
+    private const float LevelScale = 100f;
+    /// <summary>
     /// The bloom intensity in the settings that gives the same strength as above
     /// </summary>
     private const float DefaultIntensity = 1f;
@@ -47,11 +52,11 @@ public static class PostProcessing
         var shift = GetShift(size);
         environment.GlowEnabled = true;
         environment.GlowNormalized = false;
-        environment.GlowIntensity = 1f;
+        environment.GlowIntensity = strength / LevelScale;
         environment.GlowStrength = 1f;
         environment.GlowBloom = 1f;
         environment.GlowBlendMode = Environment.GlowBlendModeEnum.Additive;
-        for (var i = 0; i < GodotLevels; i++) environment.SetGlowLevel(i, i >= shift && i - shift < BloomLevels.Length ? BloomLevels[i - shift] * strength : 0f);
+        for (var i = 0; i < GodotLevels; i++) environment.SetGlowLevel(i, i >= shift && i - shift < BloomLevels.Length ? BloomLevels[i - shift] * LevelScale : 0f);
     }
     private static float GetStrength(float intensity) => Mathf.Pow(2f, intensity / 10f) - 1f;
 

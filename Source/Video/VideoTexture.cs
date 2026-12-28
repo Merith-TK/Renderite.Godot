@@ -32,12 +32,14 @@ public class StreamedTexture : TextureEntry
             Width = (uint)width,
             Height = (uint)height,
             Format = RenderingDevice.DataFormat.R8G8B8A8Unorm,
-            UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit,
+            UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit | RenderingDevice.TextureUsageBits.CanCopyToBit,
         };
         //so materials can decode the colors
         format.AddShareableFormat(RenderingDevice.DataFormat.R8G8B8A8Unorm);
         format.AddShareableFormat(RenderingDevice.DataFormat.R8G8B8A8Srgb);
-        return Device.TextureCreate(format, new RDTextureView());
+        var texture = Device.TextureCreate(format, new RDTextureView());
+        Device.TextureClear(texture, Colors.Black, 0, 1, 0, 1); //the first picture can take several frames
+        return texture;
     }
 
     /// <summary>
