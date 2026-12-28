@@ -161,6 +161,9 @@ public class CameraPortalInstance : SceneInstance
         {
             var normal = camera.Basis.Inverse() * plane.Normal;
             var clip = new Vector4(normal.X, normal.Y, normal.Z, plane.DistanceTo(camera.Origin));
+            //godot divides by this for shadows of directional lights. it's 0 for a mirror on the floor when looking straight ahead, which gave
+            //errors every frame and made it 30 times slower. this moves the plane by 1 cm at 100 m
+            if (Mathf.Abs(clip.Z) < 1e-4f) clip.Z = clip.Z > 0f ? 1e-4f : -1e-4f;
             //the corner of the view that is farthest from it
             var corner = projection.Inverse() * new Vector4(Mathf.Sign(clip.X), Mathf.Sign(clip.Y), 1f, 1f);
             clip *= 2f / clip.Dot(corner);
