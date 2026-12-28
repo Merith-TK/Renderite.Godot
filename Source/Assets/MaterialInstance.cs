@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Renderite.Godot.Source.Splats;
 using Renderite.Shared;
 
 namespace Renderite.Godot.Source;
@@ -50,6 +51,8 @@ public class MaterialInstance
             if (field == value) return;
             field = value;
             UpdateDefaultProbes();
+            if (value > 2500) SplatMarks.Register(this);
+            UpdateSplatMark();
             ShaderChanged?.Invoke(this);
         }
     } = -1;
@@ -385,13 +388,18 @@ public class MaterialInstance
         set
         {
             if (field == value) return;
-            var old = field;
-            field = value;
-            UseBlendMode = false;
-            SetShaderRid(field?.GetShader(Variant) ?? new Rid());
-            old?.Return(Variant); //after the materials stopped using it
-            UpdateInvisibleShader();
-            UpdateParticleShaders();
+            lock (_variantLock)
+            {
+                var old = field;
+                var oldVariant = Variant;
+                field = value;
+                UseBlendMode = false;
+                Variant = WithSplatMark(Variant);
+                SetShaderRid(field?.GetShader(Variant) ?? new Rid());
+                old?.Return(oldVariant); //after the materials stopped using it
+                UpdateInvisibleShader();
+                UpdateParticleShaders();
+            }
             //the new shader can declare different properties as colors
             _ = field?.ColorUniforms;
             if (UsesProbes) UsingProbes[this] = true;
@@ -452,17 +460,42 @@ public class MaterialInstance
 
     public void ChangeBaseShader(ShaderVariant value, ShaderVariant mask)
     {
-        var oldVariant = Variant;
-        var newVariant = (Variant & (~mask)) | (value & mask);
-        if (oldVariant == newVariant) return;
-        //GD.Print($"Changing shader variant. Old: {oldVariant:X} New: {newVariant:X}");
-        Variant = newVariant;
-        if (Shader is null) return;
-        SetShaderRid(Shader.GetShader(Variant));
-        Shader.Return(oldVariant);
-        UpdateInvisibleShader();
-        UpdateParticleShaders();
-        if (((oldVariant ^ newVariant) & ShaderVariant.ZWriteMask) != 0) ShaderChanged?.Invoke(this);
+        bool changesDepth;
+        lock (_variantLock)
+        {
+            var oldVariant = Variant;
+            var newVariant = WithSplatMark((Variant & (~mask)) | (value & mask));
+            if (oldVariant == newVariant) return;
+            //GD.Print($"Changing shader variant. Old: {oldVariant:X} New: {newVariant:X}");
+            Variant = newVariant;
+            if (Shader is null) return;
+            SetShaderRid(Shader.GetShader(Variant));
+            Shader.Return(oldVariant);
+            UpdateInvisibleShader();
+            UpdateParticleShaders();
+            changesDepth = ((oldVariant ^ newVariant) & ShaderVariant.ZWriteMask) != 0;
+        }
+        if (changesDepth) ShaderChanged?.Invoke(this);
+    }
+    //never on the main thread, because whoever holds it can wait for that
+    private readonly object _variantLock = new();
+
+    /// <summary>
+    /// Has to be called after SplatMarks.Enabled changed, not on the main thread
+    /// </summary>
+    public void UpdateSplatMark() => ChangeBaseShader(0, 0);
+    private ShaderVariant WithSplatMark(ShaderVariant variant)
+    {
+        //only what godot draws as opaque. a mask of its own is more important
+        const ShaderVariant others = ShaderVariant.StencilMask | ShaderVariant.ColorMaskNone | ShaderVariant.ZTestMask;
+        var opaque = (variant & ShaderVariant.BlendModeMask) switch
+        {
+            0 or ShaderVariant.BlendModeOpaque => Shader?.CanMarkSplats ?? false,
+            ShaderVariant.BlendModeCutout => Shader?.CanMarkSplatsAsCutout ?? false,
+            _ => false,
+        };
+        var marked = SplatMarks.Enabled && RenderQueue > 2500 && opaque && (variant & others) == 0 && (variant & ShaderVariant.ZWriteMask) != ShaderVariant.ZWriteOff;
+        return marked ? variant | ShaderVariant.SplatMark : variant & ~ShaderVariant.SplatMark;
     }
 
     /// <summary>

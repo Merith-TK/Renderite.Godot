@@ -11,6 +11,7 @@ using Renderite.Godot.Source.SharedMemory;
 using Cloudtoid.Interprocess;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Diagnostics;
 
 namespace Renderite.Godot.Source;
@@ -129,6 +130,7 @@ public partial class RendererManager : Node
         //godot crashes in its own cleanup if they are left
         foreach (var space in Spaces.Values) space.Cleanup();
         Spaces.Clear();
+        SplatDrawing.Free();
         ProbeRenderer.Free();
         CameraTasks.Free();
         SkyboxManager.Reset();
@@ -309,6 +311,26 @@ public partial class RendererManager : Node
             InputManager.Instance.Handle(submitData.outputState);
         }
     }
+
+    /// <summary>
+    /// For work that uses godot on another thread, which must not happen anymore while closing
+    /// </summary>
+    public Task RunInBackground(Action action) => Task.Run(() =>
+    {
+        Interlocked.Increment(ref _runningCommands);
+        try
+        {
+            if (!_closing) action();
+        }
+        catch (Exception ex)
+        {
+            HandleMessagingFailure(ex);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _runningCommands);
+        }
+    });
 
     private void HandleRenderCommand(RendererCommand command, int size)
     {

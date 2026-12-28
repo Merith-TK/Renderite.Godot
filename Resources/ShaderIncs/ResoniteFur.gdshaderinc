@@ -151,6 +151,8 @@ void fragment()
     furColor = o.rgb * 2.0;
     ALBEDO = furColor * _Color.rgb;
 #ifndef FUR_NOBLEND
+// for ResoniteSplatMark.gdshaderinc
+#define ALWAYS_TRANSPARENT
     ALPHA = alpha;
 #endif
 
