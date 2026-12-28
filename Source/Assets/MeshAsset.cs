@@ -136,7 +136,7 @@ public class MeshAsset
         _unloaded = true;
         Changed.Enqueue(this);
     }
-    private void Free()
+    public void Free()
     {
         if (AssetID == new Rid()) return;
         _content.Free();

@@ -713,12 +713,13 @@ public class MaterialInstance
     }
 
     //TODO: apparently frooxengine just doesn't remove materials? uhhhhhhh?
-    private void Cleanup()
+    public void Cleanup()
     {
         foreach (var material in _copies.SelectMany(i => i.Passes)) RenderingServer.FreeRid(material);
         _copies.Clear();
         //_paramCache.Clear();
-        foreach (var entry in _textureCache) entry.Value.FlagsChanged -= EntryOnFlagsChanged;
+        foreach (var entry in _textureCache.Values)
+            if (entry is not null) entry.FlagsChanged -= EntryOnFlagsChanged;
         _textureCache.Clear();
     }
 }

@@ -177,6 +177,21 @@ public class TextureManager
 {
     //cameras and materials can use one before its format arrives, on different threads
     private readonly ConcurrentDictionary<int, Lazy<RenderTextureEntry>> _renderTextures = new();
+    /// <summary>
+    /// Only for closing, see AssetManager.FreeAll
+    /// </summary>
+    public void FreeAll()
+    {
+        foreach (var entry in _renderTextures.Values)
+            if (entry.IsValueCreated) entry.Value.Free();
+        _renderTextures.Clear();
+        foreach (var entries in new[] { Texture2Ds, Texture3Ds, Cubemaps })
+        {
+            foreach (var entry in entries.Values)
+                if (entry.Rid.IsValid) RenderingServer.FreeRid(entry.Rid);
+            entries.Clear();
+        }
+    }
     public RenderTextureEntry GetRenderTexture(int id) => _renderTextures.GetOrAdd(id, _ => new Lazy<RenderTextureEntry>(() => new RenderTextureEntry())).Value;
 
     public void Handle(SetRenderTextureFormat command)
