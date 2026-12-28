@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -36,18 +37,14 @@ public class AssetManager
     }
 
     public MaterialManager MaterialManager = new();
-    public Dictionary<int, MeshAsset> Meshes = new();
+    //renderers can use one before it's uploaded, on different threads
+    public ConcurrentDictionary<int, MeshAsset> Meshes = new();
     public TextureManager TextureManager = new();
 
     public MeshAsset GetMesh(int index)
     {
         if (index < 0) return null;
-        if (!Meshes.TryGetValue(index, out var mesh))
-        {
-            mesh = MeshAsset.Create();
-            Meshes[index] = mesh;
-        }
-        return mesh;
+        return Meshes.GetOrAdd(index, _ => MeshAsset.Create());
     }
 
     public void HandleRenderCommand(RendererCommand command)
@@ -64,12 +61,7 @@ public class AssetManager
             case MeshUploadData meshUploadData:
                 {
                     var index = meshUploadData.assetId;
-                    if (!Meshes.TryGetValue(index, out var mesh))
-                    {
-                        mesh = MeshAsset.Create();
-                        Meshes[index] = mesh;
-                    }
-                    mesh.Upload(meshUploadData);
+                    GetMesh(index).Upload(meshUploadData);
 
                     RendererManager.Instance.BackgroundMessagingManager.SendCommand(new MeshUploadResult
                     {
@@ -83,8 +75,7 @@ public class AssetManager
             case MeshUnload meshUnload:
                 {
                     var index = meshUnload.assetId;
-                    if (Meshes.TryGetValue(index, out var mesh)) mesh.Cleanup();
-                    Meshes.Remove(index);
+                    if (Meshes.TryRemove(index, out var mesh)) mesh.Cleanup();
                     PackerMemoryPool.Instance.Return(meshUnload);
                     break;
                 }
