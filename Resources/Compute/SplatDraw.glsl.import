@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://0subpgmkrd2c"
+path="res://.godot/imported/SplatDraw.glsl-3e59c9f5ef147b522049dfbe217d66ec.res"
+
+[deps]
+
+source_file="res://Resources/Compute/SplatDraw.glsl"
+dest_files=["res://.godot/imported/SplatDraw.glsl-3e59c9f5ef147b522049dfbe217d66ec.res"]
+
+[params]
+

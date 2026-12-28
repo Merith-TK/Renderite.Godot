@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.Scene;
+using Renderite.Godot.Source.Splats;
 using Renderite.Shared;
 using Renderite.Godot.Source.SharedMemory;
 using Cloudtoid.Interprocess;
@@ -42,6 +43,7 @@ public partial class RendererManager : Node
     {
         base._Ready();
         Instance = this;
+        RenderingServer.FramePreDraw += OnFramePreDraw;
         var args = OS.GetCmdlineArgs();
 
         GD.Print("Starting...");
@@ -105,6 +107,7 @@ public partial class RendererManager : Node
     public override void _ExitTree()
     {
         base._ExitTree();
+        RenderingServer.FramePreDraw -= OnFramePreDraw;
         _bootstrapper?.Stop();
 
         //the messaging threads run until the process ends. a command that waits for the rendering server when godot closes would
@@ -192,11 +195,22 @@ public partial class RendererManager : Node
         }
     }
 
+    /// <summary>
+    /// Unlike in HandleFrameUpdate, every node has its final transform and has told others about it
+    /// </summary>
+    private void OnFramePreDraw()
+    {
+        if (!_initFinalized) return;
+        LodGroupInstance.UpdateAll(Spaces.Values, HeadOutputManager.Instance);
+        SplatDrawing.Update(Spaces.Values);
+    }
+
     private void HandleFrameUpdate(FrameSubmitData submitData)
     {
         LastFrameIndex = submitData.frameIndex;
         MeshAsset.ApplyUploads();
         AssetManager.RenderBuffers.ApplyUploads();
+        GaussianSplatAsset.FreeReplaced();
         MeshInstance.RefreshChanged();
 
         foreach (var id in Spaces.Keys)

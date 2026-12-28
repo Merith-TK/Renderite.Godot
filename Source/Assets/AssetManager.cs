@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.SharedMemory;
+using Renderite.Godot.Source.Splats;
 using Renderite.Shared;
 using Array = Godot.Collections.Array;
 
@@ -36,20 +38,19 @@ public class AssetManager
     }
 
     public MaterialManager MaterialManager = new();
-    public Dictionary<int, MeshAsset> Meshes = new();
+    //renderers can use one before it's uploaded, on different threads
+    public ConcurrentDictionary<int, MeshAsset> Meshes = new();
     public TextureManager TextureManager = new();
     public RenderBufferManager RenderBuffers = new();
 
     public MeshAsset GetMesh(int index)
     {
         if (index < 0) return null;
-        if (!Meshes.TryGetValue(index, out var mesh))
-        {
-            mesh = MeshAsset.Create();
-            Meshes[index] = mesh;
-        }
-        return mesh;
+        return Meshes.GetOrAdd(index, _ => MeshAsset.Create());
     }
+
+    private readonly ConcurrentDictionary<int, GaussianSplatAsset> _gaussianSplats = new();
+    public GaussianSplatAsset GetGaussianSplat(int index) => index < 0 ? null : _gaussianSplats.GetOrAdd(index, _ => new GaussianSplatAsset());
 
     public void HandleRenderCommand(RendererCommand command)
     {
@@ -65,12 +66,7 @@ public class AssetManager
             case MeshUploadData meshUploadData:
                 {
                     var index = meshUploadData.assetId;
-                    if (!Meshes.TryGetValue(index, out var mesh))
-                    {
-                        mesh = MeshAsset.Create();
-                        Meshes[index] = mesh;
-                    }
-                    mesh.Upload(meshUploadData);
+                    GetMesh(index).Upload(meshUploadData);
 
                     RendererManager.Instance.BackgroundMessagingManager.SendCommand(new MeshUploadResult
                     {
@@ -84,9 +80,29 @@ public class AssetManager
             case MeshUnload meshUnload:
                 {
                     var index = meshUnload.assetId;
-                    if (Meshes.TryGetValue(index, out var mesh)) mesh.Cleanup();
-                    Meshes.Remove(index);
+                    if (Meshes.TryRemove(index, out var mesh)) mesh.Cleanup();
                     PackerMemoryPool.Instance.Return(meshUnload);
+                    break;
+                }
+            case GaussianSplatUpload gaussianSplatUpload:
+                {
+                    QaMode.CountUpload();
+                    var changed = GetGaussianSplat(gaussianSplatUpload.assetId).Upload(gaussianSplatUpload);
+                    RendererManager.Instance.BackgroundMessagingManager.SendCommand(new GaussianSplatResult { assetId = gaussianSplatUpload.assetId, instanceChanged = changed });
+                    if (gaussianSplatUpload is GaussianSplatUploadRaw raw) PackerMemoryPool.Instance.Return(raw);
+                    if (gaussianSplatUpload is GaussianSplatUploadEncoded encoded) PackerMemoryPool.Instance.Return(encoded);
+                    break;
+                }
+            case UnloadGaussianSplat unloadGaussianSplat:
+                {
+                    if (_gaussianSplats.TryRemove(unloadGaussianSplat.assetId, out var splat)) splat.Unload();
+                    PackerMemoryPool.Instance.Return(unloadGaussianSplat);
+                    break;
+                }
+            case GaussianSplatConfig gaussianSplatConfig:
+                {
+                    //only limits how much unity sorts per frame, see SplatSorter
+                    PackerMemoryPool.Instance.Return(gaussianSplatConfig);
                     break;
                 }
             case ShaderUpload shaderUpload:

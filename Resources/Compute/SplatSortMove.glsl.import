@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bioeeeg21c7jm"
+path="res://.godot/imported/SplatSortMove.glsl-702ae28bf92e5d4b5dbc886bc2554366.res"
+
+[deps]
+
+source_file="res://Resources/Compute/SplatSortMove.glsl"
+dest_files=["res://.godot/imported/SplatSortMove.glsl-702ae28bf92e5d4b5dbc886bc2554366.res"]
+
+[params]
+

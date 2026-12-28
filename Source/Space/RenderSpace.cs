@@ -30,6 +30,8 @@ public partial class RenderSpace : Node3D
     public readonly SceneInstanceList<LightInstance> Lights;
     public readonly SceneInstanceList<LayerInstance> Layers;
     public readonly SceneInstanceList<CameraInstance> Cameras;
+    public readonly SceneInstanceList<LodGroupInstance> LodGroups;
+    public readonly SceneInstanceList<GaussianSplatInstance> GaussianSplats;
     private bool _lastPrivate;
     private bool _lastActive;
     public Transform3D RootTransform => TransformHelpers.TransformFromTRS(RootPosition, RootRotation, RootScale);
@@ -42,6 +44,8 @@ public partial class RenderSpace : Node3D
         Layers = new SceneInstanceList<LayerInstance>(this);
         Cameras = new SceneInstanceList<CameraInstance>(this);
         InitializeRenderBuffers();
+        LodGroups = new SceneInstanceList<LodGroupInstance>(this);
+        GaussianSplats = new SceneInstanceList<GaussianSplatInstance>(this);
     }
 
     /// <summary>
@@ -50,6 +54,8 @@ public partial class RenderSpace : Node3D
     public void Cleanup()
     {
         Cameras.CleanupAll();
+        LodGroups.CleanupAll();
+        GaussianSplats.CleanupAll();
         Meshes.CleanupAll();
         SkinnedMeshes.CleanupAll();
         Lights.CleanupAll();
@@ -115,6 +121,9 @@ public partial class RenderSpace : Node3D
                 }
             }
         }
+        //last, because it needs the current renderers
+        if (data.lodGroupUpdate is not null) HandleLodGroupsUpdate(data.lodGroupUpdate);
+        if (data.gaussianSplatRenderersUpdate is not null) HandleGaussianSplatsUpdate(data.gaussianSplatRenderersUpdate);
     }
 
     private void HandleTransformUpdate(TransformsUpdate update)

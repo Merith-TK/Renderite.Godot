@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
+using Renderite.Godot.Source.Scene;
+using Renderite.Godot.Source.Splats;
 using Renderite.Shared;
 
 namespace Renderite.Godot.Source;
 
-public partial class HeadOutputManager : Node3D
+public partial class HeadOutputManager : Node3D, ILodCamera
 {
     public static HeadOutputManager Instance;
 
@@ -15,6 +17,7 @@ public partial class HeadOutputManager : Node3D
     private Camera3D _camera;
 
     public bool IsXR = false;
+    public bool IsVRActive => IsXR && _xrCamera.Current;
     private XROrigin3D _xrOrigin;
     private XRCamera3D _xrCamera;
     private List<XRController3D> _controllers = new();
@@ -25,9 +28,10 @@ public partial class HeadOutputManager : Node3D
         Instance = this;
 
         _viewport = GetViewport();
-        const uint cullMask = TransformNode.DefaultMask | TransformNode.OverlayMask;
-        _camera = new Camera3D { CullMask = cullMask };
+        _camera = new Camera3D { CullMask = CullMask };
         AddChild(_camera);
+
+        SplatCameras.SetCullMask(_camera.GetCameraRid(), CullMask);
 
         IsXR = XRServer.PrimaryInterface is not null;
 
@@ -36,8 +40,9 @@ public partial class HeadOutputManager : Node3D
             _xrOrigin = new XROrigin3D();
             AddChild(_xrOrigin);
 
-            _xrCamera = new XRCamera3D { CullMask = cullMask };
+            _xrCamera = new XRCamera3D { CullMask = CullMask };
             _xrOrigin.AddChild(_xrCamera);
+            SplatCameras.SetCullMask(_xrCamera.GetCameraRid(), CullMask);
 
             _controllers.Add(new XRController3D
             {
@@ -78,6 +83,29 @@ public partial class HeadOutputManager : Node3D
             _viewport.UseXR = vrActive;
             _xrCamera.Current = vrActive;
             _camera.Current = !vrActive;
+        }
+    }
+
+    private const uint CullMask = TransformNode.DefaultMask | TransformNode.OverlayMask;
+    private uint _lodMask;
+    uint ILodCamera.LodMask
+    {
+        get => _lodMask;
+        set
+        {
+            _lodMask = value;
+            _camera.CullMask = CullMask | value;
+            if (IsXR) _xrCamera.CullMask = CullMask | value;
+        }
+    }
+    LodView? ILodCamera.LodView
+    {
+        get
+        {
+            if (!IsVRActive) return new LodView(_camera.GlobalPosition, Mathf.Tan(Mathf.DegToRad(_camera.Fov) * 0.5f), false, CullMask);
+            var size = _viewport.GetVisibleRect().Size;
+            var projection = XRServer.PrimaryInterface.GetProjectionForView(0, size.X / Mathf.Max(size.Y, 1f), _xrCamera.Near, _xrCamera.Far);
+            return new LodView(_xrCamera.GlobalPosition, projection.Y.Y > 0f ? 1f / projection.Y.Y : 1f, false, CullMask);
         }
     }
 

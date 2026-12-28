@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://d3luhct672asg"
+path="res://.godot/imported/SplatComposite.glsl-adaac24d167c2e24468562ab7f9ce5a9.res"
+
+[deps]
+
+source_file="res://Resources/Compute/SplatComposite.glsl"
+dest_files=["res://.godot/imported/SplatComposite.glsl-adaac24d167c2e24468562ab7f9ce5a9.res"]
+
+[params]
+
