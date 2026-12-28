@@ -32,6 +32,7 @@ public partial class RenderSpace : Node3D
     public readonly SceneInstanceList<CameraInstance> Cameras;
     public readonly SceneInstanceList<LodGroupInstance> LodGroups;
     public readonly SceneInstanceList<GaussianSplatInstance> GaussianSplats;
+    public readonly SceneInstanceList<CameraPortalInstance> CameraPortals;
     private bool _lastPrivate;
     private bool _lastActive;
     public Transform3D RootTransform => TransformHelpers.TransformFromTRS(RootPosition, RootRotation, RootScale);
@@ -46,6 +47,8 @@ public partial class RenderSpace : Node3D
         InitializeRenderBuffers();
         LodGroups = new SceneInstanceList<LodGroupInstance>(this);
         GaussianSplats = new SceneInstanceList<GaussianSplatInstance>(this);
+        CameraPortals = new SceneInstanceList<CameraPortalInstance>(this);
+        InitializeProbes();
     }
 
     /// <summary>
@@ -56,6 +59,8 @@ public partial class RenderSpace : Node3D
         Cameras.CleanupAll();
         LodGroups.CleanupAll();
         GaussianSplats.CleanupAll();
+        CameraPortals.CleanupAll();
+        CleanupProbes();
         Meshes.CleanupAll();
         SkinnedMeshes.CleanupAll();
         Lights.CleanupAll();
@@ -89,6 +94,12 @@ public partial class RenderSpace : Node3D
             Visible = IsActive;
         }
 
+        if (data.isPrivate != _lastPrivate)
+        {
+            _lastPrivate = data.isPrivate;
+            foreach (var node in Nodes) node.IsPrivate = _lastPrivate;
+        }
+
         RootPosition = data.rootTransform.position.ToGodot();
         RootRotation = data.rootTransform.rotation.ToGodot();
         RootScale = data.rootTransform.scale.ToGodotLiteral(); //we don't want to convert (1,1,1) to (-1,1,1)
@@ -105,22 +116,10 @@ public partial class RenderSpace : Node3D
         if (data.skinnedMeshRenderersUpdate is not null) HandleSkinnedMeshRenderablesUpdate(data.skinnedMeshRenderersUpdate);
         if (data.lightsUpdate is not null) HandleLightsUpdate(data.lightsUpdate);
         if (data.camerasUpdate is not null) HandleCamerasUpdate(data.camerasUpdate);
+        if (data.cameraPortalsUpdate is not null) HandleCameraPortalsUpdate(data.cameraPortalsUpdate);
         if (data.layersUpdate is not null) HandleLayersUpdate(data.layersUpdate);
         HandleRenderBuffersUpdate(data);
-        if (data.reflectionProbeSH2Taks is not null)
-        {
-            if (!data.reflectionProbeSH2Taks.tasks.IsEmpty)
-            {
-                var tasks = SharedMemoryAccessor.Instance.AccessData(data.reflectionProbeSH2Taks.tasks);
-                for (var i = 0; i < tasks.Length; i++)
-                {
-                    // FrooxEngine hates this one little trick
-                    // (it crashes if we don't do anything with this specific task...)
-                    ref var reference = ref tasks[i];
-                    reference.result = ComputeResult.Failed;
-                }
-            }
-        }
+        HandleProbesUpdate(data);
         //last, because it needs the current renderers
         if (data.lodGroupUpdate is not null) HandleLodGroupsUpdate(data.lodGroupUpdate);
         if (data.gaussianSplatRenderersUpdate is not null) HandleGaussianSplatsUpdate(data.gaussianSplatRenderersUpdate);
@@ -144,7 +143,7 @@ public partial class RenderSpace : Node3D
         }
         while (Nodes.Count < update.targetTransformCount)
         {
-            var node = new TransformNode();
+            var node = new TransformNode { IsPrivate = _lastPrivate };
             AddChild(node);
             Nodes.Add(node);
         }
@@ -192,6 +191,17 @@ public partial class RenderSpace : Node3D
             var excluded = ids.Skip(index).Take(state.excludeRenderCount).Select(i => Nodes.ElementAtOrDefault(i)).ToArray();
             index += state.excludeRenderCount;
             Cameras[state.renderableIndex].UpdateState(state, selective, excluded);
+        }
+    }
+
+    private void HandleCameraPortalsUpdate(CameraPortalsRenderablesUpdate update)
+    {
+        CameraPortals.HandleAdditionRemoval(update);
+        if (update.states.IsEmpty) return;
+        foreach (var state in SharedMemoryAccessor.Instance.AccessData(update.states))
+        {
+            if (state.renderableIndex < 0) break;
+            CameraPortals[state.renderableIndex].UpdateState(state, Meshes.ElementAtOrDefault(state.meshRendererIndex));
         }
     }
 

@@ -40,6 +40,8 @@ public enum TextureFlags
 
     //unity's textures start at the bottom, but godot's render textures at the top
     FlipV = 1 << 8,
+    //mirrors are drawn the other way around, see CameraPortalInstance
+    FlipU = 1 << 9,
 }
 public class TextureEntry
 {
@@ -62,12 +64,17 @@ public class TextureEntry
     /// Uploads with less data than the full size level needs
     /// </summary>
     public int IncompleteUploads;
+    /// <summary>
+    /// The faces of the levels of a cubemap that have been sent, until all of them are there
+    /// </summary>
+    public readonly Dictionary<int, byte[][]> CubemapLevels = [];
 }
 /// <summary>
 /// A texture that a camera draws to (CameraInstance)
 /// </summary>
 public class RenderTextureEntry : TextureEntry
 {
+    private const int ShadowAtlasSize = 2048;
     private readonly Rid _viewport = RenderingServer.ViewportCreate();
     public Rid Viewport => _viewport;
     private Rid _camera;
@@ -91,6 +98,7 @@ public class RenderTextureEntry : TextureEntry
     public void Attach(Rid camera, bool enabled, bool transparent)
     {
         _camera = camera;
+        _enabled = enabled;
         RenderingServer.ViewportSetScenario(_viewport, Main.Scenario);
         //makes it draw before the window, which would show the last frame otherwise
         RenderingServer.ViewportSetParentViewport(_viewport, Main.Instance.GetViewport().GetViewportRid());
@@ -106,6 +114,37 @@ public class RenderTextureEntry : TextureEntry
         RenderingServer.ViewportAttachCamera(_viewport, new Rid());
     }
 
+    /// <summary>
+    /// Whether a camera that's attached already draws
+    /// </summary>
+    public void SetEnabled(Rid camera, bool enabled)
+    {
+        if (_camera != camera || _enabled == enabled) return;
+        _enabled = enabled;
+        RenderingServer.ViewportSetUpdateMode(_viewport, enabled ? RenderingServer.ViewportUpdateMode.Always : RenderingServer.ViewportUpdateMode.Disabled);
+    }
+    private bool _enabled;
+
+    /// <summary>
+    /// Whether spot and point lights have shadows. Off by default
+    /// </summary>
+    public void SetShadows(bool enabled) => SetShadows(_viewport, enabled);
+    public static void SetShadows(Rid viewport, bool enabled)
+    {
+        RenderingServer.ViewportSetPositionalShadowAtlasSize(viewport, enabled ? ShadowAtlasSize : 0);
+        //the same parts as in godot's own viewports
+        int[] parts = [4, 4, 16, 64];
+        for (var i = 0; i < parts.Length; i++) RenderingServer.ViewportSetPositionalShadowAtlasQuadrantSubdivision(viewport, i, parts[i]);
+    }
+
+    public void SetFlipU(bool flip)
+    {
+        var flags = flip ? Flags | TextureFlags.FlipU : Flags & ~TextureFlags.FlipU;
+        if (flags == Flags) return;
+        Flags = flags;
+        InvokeFlagsChanged();
+    }
+
     public void Free() => RenderingServer.FreeRid(_viewport);
 }
 public class TextureManager
@@ -118,7 +157,7 @@ public class TextureManager
     {
         var entry = GetRenderTexture(command.assetId);
         entry.SetSize(command.size.x, command.size.y);
-        entry.Flags = EnumHelpers.Convert(command.filterMode, command.wrapU, command.wrapV) | TextureFlags.FlipV;
+        entry.Flags = EnumHelpers.Convert(command.filterMode, command.wrapU, command.wrapV) | TextureFlags.FlipV | (entry.Flags & TextureFlags.FlipU);
         entry.InvokeFlagsChanged();
         RendererManager.Instance.BackgroundMessagingManager.SendCommand(new RenderTextureResult { assetId = command.assetId, instanceChanged = true });
     }
@@ -284,6 +323,7 @@ public class TextureManager
     public void Handle(SetCubemapFormat command)
     {
         var instanceChanged = SetFormat(GetOrCreate(Cubemaps, command.assetId, CreateCubemapEntry), command.size, command.size, 6, command.mipmapCount, command.format, command.profile);
+        Cubemaps[command.assetId].CubemapLevels.Clear();
         SendCubemapResult(command.assetId, TextureUpdateResultType.FormatSet, instanceChanged);
     }
     public void Handle(SetCubemapProperties command)
@@ -296,23 +336,44 @@ public class TextureManager
     public void Handle(SetCubemapData command)
     {
         var entry = GetOrCreate(Cubemaps, command.assetId, CreateCubemapEntry);
-        //only the full size level is used, the smaller ones can be sent separately
-        if (command.startMipLevel == 0 && entry.Format.Supported())
+        if (entry.Format.Supported())
         {
-            var data = SharedMemoryAccessor.Instance.AccessSlice(command.data).RawData;
-            var size = ImageHelpers.GetDstImageSize(entry.Width, entry.Height, entry.Format.ToGodotAll(), out _, 0);
-            var faces = new List<Image>();
+            ReadCubemapLevels(entry, SharedMemoryAccessor.Instance.AccessSlice(command.data).RawData, command);
+            if (entry.CubemapLevels.TryGetValue(0, out var largest))
+            {
+                //godot needs all of them or none. reflection probes use them for rough surfaces
+                var count = System.Numerics.BitOperations.Log2((uint)entry.Width) + 1;
+                var levels = Enumerable.Range(0, count).Select(i => entry.CubemapLevels.GetValueOrDefault(i)).ToArray();
+                if (levels.Contains(null)) levels = [largest];
+                else entry.CubemapLevels.Clear();
+                Replace(entry, CreateCubemap(Enumerable.Range(0, 6).Select(face =>
+                    ImageHelpers.Create(entry.Width, entry.Height, levels.Length > 1, entry.Format, levels.SelectMany(i => i[face]).ToArray())).ToList()));
+                entry.Uploads++;
+            }
+        }
+        SendCubemapResult(command.assetId, TextureUpdateResultType.DataUpload);
+    }
+    //the host sends the smaller levels of large cubemaps first, and each larger one separately
+    private static void ReadCubemapLevels(TextureEntry entry, ReadOnlySpan<byte> data, SetCubemapData command)
+    {
+        for (var i = 0; i < command.mipStarts[0].Count; i++)
+        {
+            var level = command.startMipLevel + i;
+            var size = ImageHelpers.GetDstImageSize(Mathf.Max(entry.Width >> level, 1), Mathf.Max(entry.Height >> level, 1), entry.Format.ToGodotAll(), out _, 0);
+            var faces = new byte[6][];
             for (var face = 0; face < 6; face++)
             {
                 //the starts are in pixels
-                var start = MathHelper.PixelsToBytes(command.mipStarts[face][0], entry.Format);
-                if (start + size > data.Length) break;
-                faces.Add(ImageHelpers.Create(entry.Width, entry.Height, false, entry.Format, data.Slice(start, size)));
+                var start = MathHelper.PixelsToBytes(command.mipStarts[face][i], entry.Format);
+                if (start + size > data.Length)
+                {
+                    GD.PushWarning($"Cubemap {command.assetId} has too little data (level {level}, {entry.Width} {entry.Format}, {data.Length} bytes)");
+                    return;
+                }
+                faces[face] = data.Slice(start, size).ToArray();
             }
-            if (faces.Count == 6) Replace(entry, CreateCubemap(faces));
-            else GD.PushWarning($"Cubemap {command.assetId} has too little data ({entry.Width} {entry.Format}, {data.Length} bytes)");
+            entry.CubemapLevels[level] = faces;
         }
-        SendCubemapResult(command.assetId, TextureUpdateResultType.DataUpload);
     }
     public void Handle(UnloadCubemap command) => Unload(Cubemaps, command.assetId);
     private static void SendCubemapResult(int assetId, TextureUpdateResultType type, bool instanceChanged = false) =>

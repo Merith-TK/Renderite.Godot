@@ -16,7 +16,7 @@ namespace Renderite.Godot.Source.Scene;
 public class CameraInstance : SceneInstance, ILodCamera
 {
     //layer mask bits of selective cameras, see TransformNode.LayerMask
-    private const uint SelectiveMasks = ~(TransformNode.DefaultMask | TransformNode.OverlayMask);
+    private const uint SelectiveMasks = ~(TransformNode.ScreenMask | TransformNode.ProbeCameraMask);
     private static uint _usedMasks;
 
     private Rid _camera;
@@ -47,10 +47,11 @@ public class CameraInstance : SceneInstance, ILodCamera
         InstanceValid = true;
         UpdateTransform();
         _transparent = state.clearMode is not CameraClearMode.Skybox && !HasOpaqueBackground;
+        _texture?.SetFlipU(false);
         _texture?.Attach(_camera, state.enabled, _transparent);
     }
 
-    private uint CullMask => _mask != 0 ? _mask : TransformNode.DefaultMask;
+    private uint CullMask => _mask != 0 ? _mask : TransformNode.DefaultMask | (_state.renderPrivateUI ? TransformNode.PrivateMask : 0);
     private void UpdateCullMask()
     {
         RenderingServer.CameraSetCullMask(_camera, CullMask | _lodMask);
@@ -122,6 +123,16 @@ public class CameraInstance : SceneInstance, ILodCamera
     public static void ReturnMask(uint mask) => _usedMasks &= ~mask;
 
     private bool HasOpaqueBackground => _state.clearMode is CameraClearMode.Color && _state.backgroundColor.w >= 1f;
+    /// <summary>
+    /// For cameras without a skybox: nothing in the background, but the light still comes from the sky, like in unity
+    /// </summary>
+    public static Environment CreateEnvironment() => new()
+    {
+        Sky = Main.Instance.GetNodeOrNull<WorldEnvironment>("WorldEnvironment")?.Environment?.Sky,
+        AmbientLightSource = Environment.AmbientSource.Sky,
+        ReflectedLightSource = Environment.ReflectionSource.Sky,
+        BackgroundMode = Environment.BGMode.ClearColor,
+    };
     private void UpdateBackground()
     {
         if (_state.clearMode is CameraClearMode.Skybox)
@@ -131,9 +142,7 @@ public class CameraInstance : SceneInstance, ILodCamera
         }
         if (_environment is null)
         {
-            //the light still comes from the sky, like in unity
-            var sky = Main.Instance.GetNodeOrNull<WorldEnvironment>("WorldEnvironment")?.Environment?.Sky;
-            _environment = new Environment { Sky = sky, AmbientLightSource = Environment.AmbientSource.Sky, ReflectedLightSource = Environment.ReflectionSource.Sky };
+            _environment = CreateEnvironment();
         }
         _environment.BackgroundMode = HasOpaqueBackground ? Environment.BGMode.Color : Environment.BGMode.ClearColor;
         _environment.BackgroundColor = _state.backgroundColor.ToGodotColor();

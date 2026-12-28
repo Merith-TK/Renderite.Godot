@@ -162,6 +162,11 @@ public partial class RendererManager : Node
         _frameStartData.performance.fps = (float)Performance.GetMonitor(Performance.Monitor.TimeFps);
         //TODO: other performance stats
         UpdateStreamedTextures(delta);
+        lock (_renderedProbes)
+        {
+            _frameStartData.renderedReflectionProbes = _renderedProbes.Count > 0 ? [.. _renderedProbes] : null;
+            _renderedProbes.Clear();
+        }
         PrimaryMessagingManager.SendCommand(_frameStartData);
 
         while (_frameData == null)
@@ -203,6 +208,15 @@ public partial class RendererManager : Node
         if (!_initFinalized) return;
         LodGroupInstance.UpdateAll(Spaces.Values, HeadOutputManager.Instance);
         SplatDrawing.Update(Spaces.Values);
+    }
+
+    private readonly List<ReflectionProbeChangeRenderResult> _renderedProbes = [];
+    /// <summary>
+    /// Tells the host that a probe it asked for is done, with the next frame
+    /// </summary>
+    public void AddRenderedProbe(ReflectionProbeChangeRenderResult result)
+    {
+        lock (_renderedProbes) _renderedProbes.Add(result);
     }
 
     private void HandleFrameUpdate(FrameSubmitData submitData)
@@ -262,6 +276,10 @@ public partial class RendererManager : Node
         var overlayTransform = HeadOutputManager.Instance.OverlayTransform;
         foreach (var space in Spaces.Values) space.UpdateOverlayLayers(overlayTransform, !submitData.vrActive);
 
+        ReflectionProbes.Update(Spaces.Values);
+        ReflectionProbeInstance.FreeUnused();
+        ProbeRenderer.Update();
+        CameraPortalInstance.UpdateAll(Spaces.Values, HeadOutputManager.Instance.Camera);
         FilterBackdrop.Update(Spaces.Values);
         MeshInstance.RestoreMasks();
         DeformedMesh.UpdateAll();

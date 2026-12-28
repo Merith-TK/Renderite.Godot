@@ -2,6 +2,7 @@ shader_type spatial;
 
 // Port of PBSStencil.shader
 #include "res://Resources/ShaderIncs/ResoniteStencil.gdshaderinc"
+#define PROBES_PER_OBJECT
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 

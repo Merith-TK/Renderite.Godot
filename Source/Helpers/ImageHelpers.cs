@@ -18,7 +18,7 @@ public static class ImageHelpers
     public static Image Create(int width, int height, bool useMipmaps, TextureFormat format, ReadOnlySpan<byte> data)
     {
         var toGodot = format.ToGodot();
-        if (toGodot != (Image.Format)(-1)) return Image.CreateFromData(width, height, false, toGodot, data);
+        if (toGodot != (Image.Format)(-1)) return Image.CreateFromData(width, height, useMipmaps, toGodot, data);
         switch (format)
         {
             case TextureFormat.ARGB32:
@@ -31,7 +31,7 @@ public static class ImageHelpers
                     newData[i + 2] = data[i + 1];
                     newData[i + 3] = data[i + 2];
                 }
-                return Image.CreateFromData(width, height, false, toGodot, newData);
+                return Image.CreateFromData(width, height, useMipmaps, toGodot, newData);
             }
             case TextureFormat.BGRA32:
             {
@@ -43,7 +43,7 @@ public static class ImageHelpers
                     newData[i + 2] = data[i + 0];
                     newData[i + 3] = data[i + 3];
                 }
-                return Image.CreateFromData(width, height, false, toGodot, newData);
+                return Image.CreateFromData(width, height, useMipmaps, toGodot, newData);
             }
             case TextureFormat.ARGBHalf:
             {
@@ -59,7 +59,7 @@ public static class ImageHelpers
                     newData[i + 6] = data[i + 4];
                     newData[i + 7] = data[i + 5];
                 }
-                return Image.CreateFromData(width, height, false, toGodot, newData);
+                return Image.CreateFromData(width, height, useMipmaps, toGodot, newData);
             }
             case TextureFormat.BGR565: //TODO: swizzling this one is a bit harder, since we need to swizzle individual bits
             default: return Image.CreateEmpty(width, height, false, Image.Format.Dxt5);

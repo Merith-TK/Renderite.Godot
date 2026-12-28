@@ -15,6 +15,10 @@ public partial class HeadOutputManager : Node3D, ILodCamera
 
     private Viewport _viewport;
     private Camera3D _camera;
+    /// <summary>
+    /// The camera that draws the window, or null before it's ready
+    /// </summary>
+    public Camera3D Camera => _camera;
 
     public bool IsXR = false;
     public bool IsVRActive => IsXR && _xrCamera.Current;
@@ -86,7 +90,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         }
     }
 
-    private const uint CullMask = TransformNode.DefaultMask | TransformNode.OverlayMask;
+    private const uint CullMask = TransformNode.ScreenMask;
     private uint _lodMask;
     uint ILodCamera.LodMask
     {

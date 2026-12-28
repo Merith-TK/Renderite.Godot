@@ -23,6 +23,8 @@ uniform float _stereoActiveEye = -1.0;
 
 void fragment()
 {
+    // unity's shader has no pass for shadows
+    if (IN_SHADOW_PASS) discard;
     ApplyDepthOffset
     // textures have V = 0 at the bottom
     vec2 uv = vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y);

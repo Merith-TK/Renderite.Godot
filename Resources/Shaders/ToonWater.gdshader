@@ -9,6 +9,7 @@ render_mode depth_draw_never;
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 // the surface always sets a normal map
 #define PBS_USE_NORMAL_MAP
+#define PROBES_PER_OBJECT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteToon.gdshaderinc"
 

@@ -183,7 +183,7 @@ public class LodGroupInstance : SceneInstance
         var any = false;
         foreach (var space in spaces) any |= space.IsActive && space.LodGroups.Count > 0;
         if (!any) return;
-        var changed = LodCameras.Set(spaces.Where(i => i.IsActive).SelectMany(i => i.Cameras).Prepend<ILodCamera>(output));
+        var changed = LodCameras.Set(spaces.Where(i => i.IsActive).SelectMany(i => i.Cameras.Concat(i.CameraPortals.Select(p => p.LodCamera))).Prepend(output).Append(ProbeRenderer.LodCamera));
         //QualitySettings.lodBias in unity
         var bias = output.IsVRActive ? 3.8f : 2f;
         foreach (var space in spaces)
