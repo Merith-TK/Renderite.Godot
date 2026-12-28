@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Renderite.Godot.Source.Cameras;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.Scene;
 using Renderite.Shared;
@@ -151,6 +152,7 @@ public partial class RendererManager : Node
             return;
         }
 
+        CameraTasks.Finish();
         _frameStartData.lastFrameIndex = LastFrameIndex;
         _frameStartData.inputs = InputManager.Instance.GetInputState();
         _frameStartData.performance.fps = (float)Performance.GetMonitor(Performance.Monitor.TimeFps);
@@ -246,7 +248,9 @@ public partial class RendererManager : Node
         ReflectionProbeInstance.FreeUnused();
         ProbeRenderer.Update();
         CameraPortalInstance.UpdateAll(Spaces.Values, HeadOutputManager.Instance.Camera);
+        CameraTasks.Start(submitData.renderTasks, Spaces);
         FilterBackdrop.Update(Spaces.Values);
+        ViewOverrides.Update();
         MeshInstance.RestoreMasks();
 
         if (submitData.outputState is not null)

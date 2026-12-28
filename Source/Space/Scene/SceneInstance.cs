@@ -52,12 +52,14 @@ public class SceneInstance
     }
     protected virtual void OnVisibilityChanged()
     {
-        if (InstanceValid) RenderingServer.InstanceSetVisible(InstanceRid, Base.IsVisibleInTree());
+        if (InstanceValid) RenderingServer.InstanceSetVisible(InstanceRid, IsShown);
     }
+    protected virtual bool IsShown => Base.IsVisibleInTree();
+    protected virtual Transform3D GlobalTransform => Base.GlobalTransform;
 
     protected virtual void UpdateTransform()
     { 
-        RenderingServer.InstanceSetTransform(InstanceRid, Base.GlobalTransform);
+        RenderingServer.InstanceSetTransform(InstanceRid, GlobalTransform);
     }
     protected virtual void BaseOnGlobalTransformChanged(TransformNode obj) => UpdateTransform();
 

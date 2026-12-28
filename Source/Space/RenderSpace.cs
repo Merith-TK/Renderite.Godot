@@ -19,6 +19,7 @@ public partial class RenderSpace : Node3D
     public Quaternion RootRotation;
     public Vector3 RootScale;
     public bool OverridePosition;
+    public bool ViewPositionIsExternal;
     public Vector3 OverridenPosition;
     public Quaternion OverridenRotation;
     public Vector3 OverridenScale;
@@ -44,6 +45,7 @@ public partial class RenderSpace : Node3D
         Cameras = new SceneInstanceList<CameraInstance>(this);
         CameraPortals = new SceneInstanceList<CameraPortalInstance>(this);
         InitializeProbes();
+        InitializeOverrides();
     }
 
     /// <summary>
@@ -54,6 +56,7 @@ public partial class RenderSpace : Node3D
         Cameras.CleanupAll();
         CameraPortals.CleanupAll();
         CleanupProbes();
+        CleanupOverrides();
         Meshes.CleanupAll();
         SkinnedMeshes.CleanupAll();
         Lights.CleanupAll();
@@ -97,6 +100,7 @@ public partial class RenderSpace : Node3D
         RootScale = data.rootTransform.scale.ToGodotLiteral(); //we don't want to convert (1,1,1) to (-1,1,1)
 
         OverridePosition = data.overrideViewPosition;
+        ViewPositionIsExternal = data.viewPositionIsExternal;
         SkyboxMaterialId = data.skyboxMaterialAssetId;
         AmbientLight = data.ambientLight;
         OverridenPosition = data.overridenViewTransform.position.ToGodot();
@@ -111,6 +115,7 @@ public partial class RenderSpace : Node3D
         if (data.cameraPortalsUpdate is not null) HandleCameraPortalsUpdate(data.cameraPortalsUpdate);
         if (data.layersUpdate is not null) HandleLayersUpdate(data.layersUpdate);
         HandleProbesUpdate(data);
+        HandleOverridesUpdate(data);
     }
 
     private void HandleTransformUpdate(TransformsUpdate update)
@@ -159,7 +164,7 @@ public partial class RenderSpace : Node3D
             {
                 if (poseUpdate.transformId < 0) break;
                 var node = Nodes[poseUpdate.transformId];
-                node.Transform = poseUpdate.pose.ToGodot();
+                node.SetPose(poseUpdate.pose);
             }
         }
     }

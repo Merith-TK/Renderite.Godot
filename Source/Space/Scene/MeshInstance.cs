@@ -147,7 +147,7 @@ public class MeshInstance : AssetSceneInstance
             {
                 _layers[i] = RenderingServer.InstanceCreate();
                 RenderingServer.InstanceSetScenario(_layers[i], Main.Scenario);
-                RenderingServer.InstanceGeometrySetCastShadowsSetting(_layers[i], ShadowCasting);
+                RenderingServer.InstanceGeometrySetCastShadowsSetting(_layers[i], ShadowCastingInView);
             }
             _currentBase = NullRid;
             RenderingServer.InstanceSetBase(InstanceRid, NullRid);
@@ -237,7 +237,7 @@ public class MeshInstance : AssetSceneInstance
                 {
                     if (!mesh.InstanceValid) continue;
                     for (var i = 0; i < mesh.Materials.Length; i++)
-                        if (mesh.Materials[i]?.Mask is { Type: MaterialInstance.NestedMaskType.Start } mask && mask.Level < level && outer[mask.Level].mesh is null)
+                        if (mesh.Materials[i]?.Mask is { Type: MaterialInstance.NestedMaskType.Start } mask && mask.Level < level && (outer[mask.Level].mesh is null || IsSameView(mesh) && !IsSameView(outer[mask.Level].mesh)))
                             outer[mask.Level] = (mesh, i);
                 }
                 if (outer.Length > 1 && outer[1].mesh is not null) break;
@@ -265,7 +265,7 @@ public class MeshInstance : AssetSceneInstance
                 restored.Material?.Release(restored.Block, true);
                 (restored.Material, restored.Block) = (material, block);
             }
-            var state = (mesh.Mesh.GetLayerMesh(mesh.MeshVariant, Mathf.Min(surface, mesh.Mesh.SurfaceCount - 1)), rid, mesh.Base.GlobalTransform,
+            var state = (mesh.Mesh.GetLayerMesh(mesh.MeshVariant, Mathf.Min(surface, mesh.Mesh.SurfaceCount - 1)), rid, mesh.GlobalTransform,
                 SortingOffset(count), LayerMask, true);
             Apply(restored, state);
         }
@@ -307,23 +307,101 @@ public class MeshInstance : AssetSceneInstance
             if (InstanceRid != NullRid) UpdateLayerMask();
         }
     }
-    private uint LayerMask => Base.LayerMask | BackdropMask;
+    private uint LayerMask => _contexts is ViewContexts.All ? Base.LayerMask | BackdropMask : ViewContexts.Restrict(Base.LayerMask | BackdropMask, _contexts);
+
+    /// <summary>
+    /// What changes this renderer for some cameras, see ViewOverrides
+    /// </summary>
+    public readonly List<MaterialOverrideInstance> MaterialOverrides = [];
+    /// <summary>
+    /// The contexts in which this looks different, see ViewContexts.Bit
+    /// </summary>
+    public uint OverriddenContexts => MaterialOverrides.Aggregate(MovedContexts, (sum, i) => sum | ViewContexts.Bit(i.Context));
+    protected virtual uint MovedContexts => Base.OverriddenContexts;
+    public readonly Dictionary<RenderingContext, MeshInstance> Copies = new();
+
+    protected MeshInstance Original { get; private set; }
+    /// <summary>
+    /// The context this copy is for
+    /// </summary>
+    protected RenderingContext CopyContext { get; private set; }
+    public bool IsCopy => Original is not null;
+    private bool IsSameView(MeshInstance other) => IsCopy == other.IsCopy && CopyContext == other.CopyContext;
+    protected virtual MeshInstance CreateSame() => new();
+    public MeshInstance CreateCopy(RenderingContext context)
+    {
+        var copy = CreateSame();
+        copy.Original = this;
+        copy.CopyContext = context;
+        copy.Initialize(Base);
+        return copy;
+    }
+    /// <summary>
+    /// Gives a copy everything the original has, except for what's overridden
+    /// </summary>
+    public virtual void UpdateCopy()
+    {
+        var materials = Original.Materials.ToArray();
+        foreach (var item in Original.MaterialOverrides)
+            if (item.Context == CopyContext) item.Apply(materials);
+        var changed = !materials.AsSpan().SequenceEqual(Materials) || !Original.PropertyBlocks.AsSpan().SequenceEqual(PropertyBlocks)
+            || SortingOrder != Original.SortingOrder || _overlay != Original._overlay;
+        if (changed)
+        {
+            Materials = materials;
+            PropertyBlocks = Original.PropertyBlocks;
+            SetSortingOrder(Original.SortingOrder, Original._overlay);
+        }
+        ShadowCasting = Original.ShadowCasting;
+        Probes = Original.Probes;
+        BackdropMask = Original.BackdropMask;
+        if (Mesh != Original.Mesh) Mesh = Original.Mesh; //also updates the materials
+        else if (changed) UpdateMaterials();
+        UpdateTransform();
+    }
+
+    private uint _contexts = ViewContexts.All;
+    /// <param name="contexts">The contexts whose cameras see this</param>
+    /// <param name="castsShadows">Shadows are the same for all cameras, so only one of the original and its copies has one</param>
+    /// <param name="viewsChanged">The result of ViewContexts.Update</param>
+    public void SetContexts(uint contexts, bool castsShadows, bool viewsChanged)
+    {
+        if (_castsShadows != castsShadows)
+        {
+            _castsShadows = castsShadows;
+            UpdateShadowCasting();
+            OnVisibilityChanged();
+        }
+        if (_contexts == contexts && !viewsChanged) return;
+        _contexts = contexts;
+        UpdateLayerMask();
+    }
+    private bool _castsShadows = true;
+    protected override bool IsShown => base.IsShown && (_castsShadows || ShadowCasting is not RenderingServer.ShadowCastingSetting.ShadowsOnly);
+
+    protected override Transform3D GlobalTransform => IsCopy ? Base.GetGlobalTransform(CopyContext) : base.GlobalTransform;
+    protected override void BaseOnGlobalTransformChanged(TransformNode obj)
+    {
+        if (!IsCopy) base.BaseOnGlobalTransformChanged(obj); //UpdateCopy does it
+    }
 
     protected override void UpdateTransform()
     {
         base.UpdateTransform();
         ReflectionProbes.Invalidate(this);
-        foreach (var layer in _layers) RenderingServer.InstanceSetTransform(layer, Base.GlobalTransform);
+        foreach (var layer in _layers) RenderingServer.InstanceSetTransform(layer, GlobalTransform);
     }
     protected override void UpdateLayerMask()
     {
-        RenderingServer.InstanceSetLayerMask(InstanceRid, LayerMask);
-        foreach (var layer in _layers) RenderingServer.InstanceSetLayerMask(layer, LayerMask);
+        var mask = LayerMask;
+        RenderingServer.InstanceSetLayerMask(InstanceRid, mask);
+        foreach (var layer in _layers) RenderingServer.InstanceSetLayerMask(layer, mask);
+        ViewOverrides.Invalidate(this);
     }
     protected override void OnVisibilityChanged()
     {
         base.OnVisibilityChanged();
-        foreach (var layer in _layers) RenderingServer.InstanceSetVisible(layer, Base.IsVisibleInTree());
+        foreach (var layer in _layers) RenderingServer.InstanceSetVisible(layer, IsShown);
     }
 
     /// <summary>
@@ -359,10 +437,16 @@ public class MeshInstance : AssetSceneInstance
         {
             if (field == value) return;
             field = value;
-            RenderingServer.InstanceGeometrySetCastShadowsSetting(InstanceRid, field);
-            foreach (var layer in _layers) RenderingServer.InstanceGeometrySetCastShadowsSetting(layer, field);
+            UpdateShadowCasting();
+            if (!_castsShadows) OnVisibilityChanged();
         }
     } = (RenderingServer.ShadowCastingSetting)(-1);
+    private RenderingServer.ShadowCastingSetting ShadowCastingInView => _castsShadows ? ShadowCasting : RenderingServer.ShadowCastingSetting.Off;
+    private void UpdateShadowCasting()
+    {
+        RenderingServer.InstanceGeometrySetCastShadowsSetting(InstanceRid, ShadowCastingInView);
+        foreach (var layer in _layers) RenderingServer.InstanceGeometrySetCastShadowsSetting(layer, ShadowCastingInView);
+    }
 
     protected virtual void OnMeshChanged()
     {
@@ -382,6 +466,7 @@ public class MeshInstance : AssetSceneInstance
     }
     public override void Cleanup()
     {
+        ViewOverrides.ClearCopies(this, 0);
         base.Cleanup();
         ClearLayers();
         Mesh = null;

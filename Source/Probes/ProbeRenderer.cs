@@ -88,7 +88,7 @@ public static class ProbeRenderer
         {
             RenderingServer.ViewportSetSize(_viewports[i], _current.Size, _current.Size);
             RenderingServer.CameraSetPerspective(_cameras[i], 90f, Mathf.Max(state.nearClip, 1e-3f), Mathf.Max(state.farClip, state.nearClip + 1e-3f));
-            RenderingServer.CameraSetCullMask(_cameras[i], TransformNode.ProbeCameraMask | (state.skyboxOnly ? 0 : TransformNode.DefaultMask));
+            ViewContexts.Set(_cameras[i], null, CullMask, true);
             RenderingServer.CameraSetEnvironment(_cameras[i], isColor ? _environment.GetRid() : new Rid());
         }
         foreach (var node in _current.Excluded)
@@ -97,6 +97,8 @@ public static class ProbeRenderer
         _sliced = state.timeSlicingMode is ReflectionProbeTimeSlicingMode.IndividualFaces;
         RenderFaces();
     }
+
+    private static uint CullMask => TransformNode.ProbeCameraMask | (_current.State.skyboxOnly ? 0 : TransformNode.DefaultMask);
 
     private static void RenderFaces()
     {
@@ -122,6 +124,8 @@ public static class ProbeRenderer
     private static void Finish(ProbeCubemap result)
     {
         var job = _current;
+        if (_cameras is not null)
+            foreach (var camera in _cameras) ViewContexts.Set(camera, null, CullMask, false);
         _current = null;
         foreach (var node in job.Excluded)
             if (GodotObject.IsInstanceValid(node)) node.IsExcluded = false;

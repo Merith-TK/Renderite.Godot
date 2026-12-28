@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Renderite.Godot.Source.Helpers;
+using Renderite.Godot.Source.Scene;
 using Renderite.Shared;
 
 namespace Renderite.Godot.Source;
@@ -72,6 +73,7 @@ public partial class HeadOutputManager : Node3D
         _camera.Near = submitData.nearClip;
         _camera.Far = submitData.farClip;
         _camera.Fov = submitData.desktopFOV;
+        ViewContexts.SetMain((submitData.vrActive && IsXR ? _xrCamera : _camera).GetCameraRid(), renderSpace.ViewPositionIsExternal, TransformNode.ScreenMask);
 
         if (IsXR)
         {

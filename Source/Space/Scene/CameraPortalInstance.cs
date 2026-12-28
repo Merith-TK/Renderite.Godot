@@ -36,7 +36,7 @@ public class CameraPortalInstance : SceneInstance
     public void Update(Camera3D viewer, global::Godot.Collections.Array<Plane> frustum)
     {
         if (_texture is null || _mesh is not { Initialized: true, InstanceValid: true } || !Base.IsVisibleInTree() || !_mesh.Base.IsVisibleInTree()
-            || (_mesh.Base.LayerMask & viewer.CullMask) == 0 || !IsInside(frustum, _mesh.Base.GlobalTransform * _mesh.Mesh.Bounds))
+            || (_mesh.Base.FullLayerMask & viewer.CullMask) == 0 || !IsInside(frustum, _mesh.Base.GlobalTransform * _mesh.Mesh.Bounds))
         {
             _view.Hide(_texture);
             return;
@@ -118,7 +118,7 @@ public class CameraPortalInstance : SceneInstance
             if (clip.DistanceTo(transform.Origin) < 0f) projection = ClipNear(projection, transform, clip);
             RenderingServer.CameraSetTransform(_camera, transform);
             RenderingServer.CameraSetXRProjections(_camera, [projection], [Transform3D.Identity]);
-            RenderingServer.CameraSetCullMask(_camera, TransformNode.DefaultMask);
+            ViewContexts.Set(_camera, state.portalMode ? RenderingContext.Portal : RenderingContext.Mirror, TransformNode.DefaultMask, true);
 
             var clearMode = state.overrideClearFlag ?? CameraClearMode.Skybox;
             var transparent = clearMode is not CameraClearMode.Skybox;
@@ -137,12 +137,17 @@ public class CameraPortalInstance : SceneInstance
             texture.SetShadows(shadows);
         }
 
-        public void Hide(RenderTextureEntry texture) => texture?.SetEnabled(_camera, false);
+        public void Hide(RenderTextureEntry texture)
+        {
+            texture?.SetEnabled(_camera, false);
+            if (_texture is not null) ViewContexts.Set(_camera, RenderingContext.Mirror, TransformNode.DefaultMask, false);
+        }
 
         public void Detach()
         {
             _texture?.Detach(_camera);
             _texture = null;
+            ViewContexts.Remove(_camera);
         }
 
         public void Free()

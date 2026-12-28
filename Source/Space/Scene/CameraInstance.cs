@@ -11,7 +11,7 @@ namespace Renderite.Godot.Source.Scene;
 /// <summary>
 /// A camera that draws to a render texture. The main camera is in HeadOutputManager
 /// </summary>
-//TODO: excluded objects without a selective render list, several cameras for one texture, viewport rects, shadows, post processing
+//TODO: several cameras for one texture, viewport rects, shadows, post processing
 public class CameraInstance : SceneInstance
 {
     //layer mask bits of selective cameras, see TransformNode.LayerMask
@@ -22,6 +22,7 @@ public class CameraInstance : SceneInstance
     private RenderTextureEntry _texture;
     private CameraState _state;
     private uint _mask;
+    private uint _exclusion;
     private bool _transparent;
     private readonly List<FilterBackdrop> _backdrops = [];
     private TransformNode[] _selective = [];
@@ -34,7 +35,6 @@ public class CameraInstance : SceneInstance
     {
         _state = state;
         SetSelective(selective, excluded);
-        RenderingServer.CameraSetCullMask(_camera, _mask != 0 ? _mask : TransformNode.DefaultMask | (state.renderPrivateUI ? TransformNode.PrivateMask : 0));
 
         var texture = state.renderTextureAssetId < 0 ? null : RendererManager.Instance.AssetManager.TextureManager.GetRenderTexture(state.renderTextureAssetId);
         if (texture != _texture)
@@ -47,8 +47,13 @@ public class CameraInstance : SceneInstance
         UpdateTransform();
         _transparent = state.clearMode is not CameraClearMode.Skybox && !HasOpaqueBackground;
         _texture?.SetFlipU(false);
-        _texture?.Attach(_camera, state.enabled, _transparent);
+        _texture?.Attach(_camera, IsDrawing, _transparent);
+        UpdateCullMask();
     }
+
+    private bool IsDrawing => _state.enabled && _texture is not null && Base.IsVisibleInTree();
+    private uint CullMask => _mask != 0 ? _mask : TransformNode.DefaultMask | (_state.renderPrivateUI ? TransformNode.PrivateMask : 0);
+    private void UpdateCullMask() => ViewContexts.Set(_camera, RenderingContext.Camera, CullMask, IsDrawing, _exclusion);
 
     /// <summary>
     /// Makes a backdrop for each filter this camera sees (see FilterBackdrop)
@@ -57,7 +62,7 @@ public class CameraInstance : SceneInstance
     {
         //only cameras with their own bit, and more filters behind each other are rare
         const int limit = 4;
-        var filters = _mask == 0 || !_state.enabled || _texture is null
+        var filters = _mask == 0 || !IsDrawing
             ? []
             : MeshInstance.Filters.Where(i => (i.Base.LayerMask & _mask) != 0 && i.InstanceValid && i.Base.IsVisibleInTree())
                 .GroupBy(i => i.SortingOrder).OrderBy(i => i.Key).Take(limit).ToArray();
@@ -65,7 +70,7 @@ public class CameraInstance : SceneInstance
         {
             var last = _backdrops[^1];
             _backdrops.RemoveAt(_backdrops.Count - 1);
-            _usedMasks &= ~last.Mask;
+            ReturnMask(last.Mask);
             last.Free();
         }
         while (_backdrops.Count < filters.Length)
@@ -81,13 +86,17 @@ public class CameraInstance : SceneInstance
         }
         return _backdrops;
     }
-    private static uint TakeMask()
+    /// <summary>
+    /// Reserves a bit of the layer mask, or returns 0 if there's none left
+    /// </summary>
+    public static uint TakeMask()
     {
         var free = SelectiveMasks & ~_usedMasks;
         var mask = free & (~free + 1); //lowest bit
         _usedMasks |= mask;
         return mask;
     }
+    public static void ReturnMask(uint mask) => _usedMasks &= ~mask;
 
     private bool HasOpaqueBackground => _state.clearMode is CameraClearMode.Color && _state.backgroundColor.w >= 1f;
     /// <summary>
@@ -118,14 +127,27 @@ public class CameraInstance : SceneInstance
 
     private void SetSelective(TransformNode[] selective, TransformNode[] excluded)
     {
-        if (selective.Length == 0) excluded = [];
         if (selective.SequenceEqual(_selective) && excluded.SequenceEqual(_excluded)) return;
         foreach (var node in _selective.Concat(_excluded))
-            if (GodotObject.IsInstanceValid(node)) node.SetCameraMask(_mask, null);
+            if (GodotObject.IsInstanceValid(node))
+            {
+                if (_mask != 0) node.SetCameraMask(_mask, null);
+                if (_exclusion != 0) node.ExcludeFrom(_exclusion, false);
+            }
         _selective = selective;
         _excluded = excluded;
 
-        if (selective.Length == 0) FreeMask();
+        ReturnMask(_exclusion);
+        _exclusion = 0;
+        if (selective.Length == 0)
+        {
+            FreeMask();
+            if (excluded.Length == 0) return;
+            _exclusion = TakeMask();
+            if (_exclusion == 0) GD.PushWarning("Too many cameras that don't draw some objects, this one draws everything");
+            else
+                foreach (var node in excluded) node?.ExcludeFrom(_exclusion, true);
+        }
         else if (_mask == 0)
         {
             _mask = TakeMask();
@@ -137,7 +159,7 @@ public class CameraInstance : SceneInstance
     }
     private void FreeMask()
     {
-        _usedMasks &= ~_mask;
+        ReturnMask(_mask);
         _mask = 0;
     }
 
@@ -159,8 +181,12 @@ public class CameraInstance : SceneInstance
         RenderingServer.CameraSetTransform(camera, transform.Orthonormalized() * new Transform3D(new Basis(Vector3.Up, Mathf.Pi), Vector3.Zero));
     }
 
-    //it has nothing to show or hide itself
-    protected override void OnVisibilityChanged() { }
+    protected override void OnVisibilityChanged()
+    {
+        if (!InstanceValid) return;
+        _texture?.SetEnabled(_camera, IsDrawing);
+        UpdateCullMask();
+    }
 
     public override void Cleanup()
     {
@@ -169,6 +195,7 @@ public class CameraInstance : SceneInstance
         SetSelective([], []);
         UpdateBackdrops();
         base.Cleanup();
+        ViewContexts.Remove(_camera);
         RenderingServer.FreeRid(_camera);
         _environment = null;
     }
