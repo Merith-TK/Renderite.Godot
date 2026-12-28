@@ -123,6 +123,7 @@ varying vec3 pbsDiffuseColor;
 varying float pbsReflectivity;
 
 #include "res://Resources/ShaderIncs/GodotReflection.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteProbes.gdshaderinc"
 
 // the part of ALBEDO that comes from the diffuse color, for PBSApplyAlpha
 varying vec3 pbsAmbientDiffuse;
@@ -234,7 +235,8 @@ void light()
     PBSResolveAmbient(l, dot(NORMAL, VIEW), PBSFinalOcclusion); \
     pbsSpecularColor = l.specularColor; pbsDiffuseColor = l.diffuseColor; pbsReflectivity = l.reflectivity; \
     pbsAmbientDiffuse = l.ambientDiffuse; \
-    ALBEDO = l.albedo; METALLIC = l.metallic; ROUGHNESS = l.roughness; SPECULAR = l.specular
+    ALBEDO = l.albedo; METALLIC = l.metallic; ROUGHNESS = l.roughness; SPECULAR = l.specular; \
+    ApplyProbes(pbsNormal, pbsNormal)
 
 // godot flips the normals of back faces, unity only does if the shader asks for it. use this for unity shaders that don't
 #define PBSKeepBackFaceNormal if (!FRONT_FACING) { NORMAL = -NORMAL; }

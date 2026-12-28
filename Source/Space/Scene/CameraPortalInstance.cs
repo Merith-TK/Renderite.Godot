@@ -110,11 +110,11 @@ public class CameraPortalInstance : SceneInstance
             if (mirrored) transform *= Transform3D.FlipX;
             transform = transform.Orthonormalized();
 
-            var far = state.overrideFarClip ?? viewer.Far;
-            var near = viewer.Near;
-            far = Mathf.Max(far / scale, near / scale + 1e-3f);
+            //overrideFarClip only changes the distance of shadows in unity
+            var near = viewer.Near / scale;
+            var far = Mathf.Max(viewer.Far / scale, near + 1e-3f);
             var size = viewer.GetViewport().GetVisibleRect().Size;
-            var projection = Projection.CreatePerspective(viewer.Fov, size.X / Mathf.Max(size.Y, 1f), near / scale, far, false);
+            var projection = Projection.CreatePerspective(viewer.Fov, size.X / Mathf.Max(size.Y, 1f), near, far, false);
             if (clip.DistanceTo(transform.Origin) < 0f) projection = ClipNear(projection, transform, clip);
             RenderingServer.CameraSetTransform(_camera, transform);
             RenderingServer.CameraSetXRProjections(_camera, [projection], [Transform3D.Identity]);

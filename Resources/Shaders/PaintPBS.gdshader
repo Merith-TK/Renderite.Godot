@@ -5,6 +5,7 @@ render_mode blend_mix;
 
 #define PBS_LIT
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PROBES_PER_OBJECT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 
 uniform vec4 _Color : source_color = vec4(1.0);

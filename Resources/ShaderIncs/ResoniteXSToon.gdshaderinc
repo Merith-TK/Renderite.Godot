@@ -73,6 +73,7 @@ render_mode depth_draw_never;
 #endif
 
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
+#define PROBES_PER_OBJECT
 #include "res://Resources/ShaderIncs/ResonitePBS.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteStencil.gdshaderinc"
 #ifdef XS_WIREFRAME
@@ -462,6 +463,7 @@ void fragment()
     // XSToon always uses the ambient light from above, for all normals. the bent normal is only used for the ambient light
     TANGENT = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
     BENT_NORMAL_MAP = vec3(1.0, 0.5, 0.5);
+    ApplyProbes(NORMAL, TANGENT)
 
     // calcAlpha
     float alpha = 1.0;

@@ -29,7 +29,7 @@ public partial class HeadOutputManager : Node3D
         Instance = this;
 
         _viewport = GetViewport();
-        const uint cullMask = TransformNode.DefaultMask | TransformNode.OverlayMask;
+        const uint cullMask = TransformNode.ScreenMask;
         _camera = new Camera3D { CullMask = cullMask };
         AddChild(_camera);
 

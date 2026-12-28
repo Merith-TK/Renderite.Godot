@@ -32,6 +32,46 @@ public partial class TransformNode : Node3D
     public uint LayerMask { get; private set; } = DefaultMask;
     public const uint DefaultMask = 1;
     public const uint OverlayMask = 2;
+    /// <summary>
+    /// What only the user should see (the dash for example), so not in mirrors and pictures
+    /// </summary>
+    public const uint PrivateMask = 4;
+    /// <summary>
+    /// What isn't in the reflection probe that's currently rendered. The main camera still draws it
+    /// </summary>
+    public const uint ExcludedMask = 8;
+    /// <summary>
+    /// Everything on the screen
+    /// </summary>
+    public const uint ScreenMask = DefaultMask | OverlayMask | PrivateMask | ExcludedMask;
+
+    /// <summary>
+    /// Whether it belongs to a private render space, see PrivateMask
+    /// </summary>
+    public bool IsPrivate
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            UpdateLayer();
+        }
+    }
+    /// <summary>
+    /// See ExcludedMask, also applies to all children
+    /// </summary>
+    public bool IsExcluded
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            UpdateLayer();
+        }
+    }
+    private bool _isExcludedInTree;
 
     private uint _cameraMask;
     private uint _includedCameras;
@@ -52,15 +92,18 @@ public partial class TransformNode : Node3D
         var parent = GetParent() as TransformNode;
         var layer = ForcedLayer ?? parent?.Layer;
         var cameras = ((parent?._cameraMask ?? 0) | _includedCameras) & ~_excludedCameras;
-        if (layer == Layer && cameras == _cameraMask) return;
-        Layer = layer;
-        _cameraMask = cameras;
-        LayerMask = cameras | layer switch
+        var excluded = IsExcluded || (parent?._isExcludedInTree ?? false);
+        var mask = cameras | layer switch
         {
             LayerType.Hidden => 0,
             LayerType.Overlay => OverlayMask,
-            _ => DefaultMask,
+            _ => excluded ? ExcludedMask : IsPrivate ? PrivateMask : DefaultMask,
         };
+        if (layer == Layer && cameras == _cameraMask && excluded == _isExcludedInTree && mask == LayerMask) return;
+        Layer = layer;
+        _cameraMask = cameras;
+        _isExcludedInTree = excluded;
+        LayerMask = mask;
         LayerChanged.Invoke(this);
         foreach (var child in GetChildren())
             if (child is TransformNode node) node.UpdateLayer();

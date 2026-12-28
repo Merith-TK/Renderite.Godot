@@ -15,7 +15,7 @@ namespace Renderite.Godot.Source.Scene;
 public class CameraInstance : SceneInstance
 {
     //layer mask bits of selective cameras, see TransformNode.LayerMask
-    private const uint SelectiveMasks = ~(TransformNode.DefaultMask | TransformNode.OverlayMask);
+    private const uint SelectiveMasks = ~TransformNode.ScreenMask;
     private static uint _usedMasks;
 
     private Rid _camera;
@@ -34,7 +34,7 @@ public class CameraInstance : SceneInstance
     {
         _state = state;
         SetSelective(selective, excluded);
-        RenderingServer.CameraSetCullMask(_camera, _mask != 0 ? _mask : TransformNode.DefaultMask);
+        RenderingServer.CameraSetCullMask(_camera, _mask != 0 ? _mask : TransformNode.DefaultMask | (state.renderPrivateUI ? TransformNode.PrivateMask : 0));
 
         var texture = state.renderTextureAssetId < 0 ? null : RendererManager.Instance.AssetManager.TextureManager.GetRenderTexture(state.renderTextureAssetId);
         if (texture != _texture)

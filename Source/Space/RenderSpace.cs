@@ -43,6 +43,7 @@ public partial class RenderSpace : Node3D
         Layers = new SceneInstanceList<LayerInstance>(this);
         Cameras = new SceneInstanceList<CameraInstance>(this);
         CameraPortals = new SceneInstanceList<CameraPortalInstance>(this);
+        InitializeProbes();
     }
 
     /// <summary>
@@ -52,6 +53,7 @@ public partial class RenderSpace : Node3D
     {
         Cameras.CleanupAll();
         CameraPortals.CleanupAll();
+        CleanupProbes();
         Meshes.CleanupAll();
         SkinnedMeshes.CleanupAll();
         Lights.CleanupAll();
@@ -84,6 +86,12 @@ public partial class RenderSpace : Node3D
             Visible = IsActive;
         }
 
+        if (data.isPrivate != _lastPrivate)
+        {
+            _lastPrivate = data.isPrivate;
+            foreach (var node in Nodes) node.IsPrivate = _lastPrivate;
+        }
+
         RootPosition = data.rootTransform.position.ToGodot();
         RootRotation = data.rootTransform.rotation.ToGodot();
         RootScale = data.rootTransform.scale.ToGodotLiteral(); //we don't want to convert (1,1,1) to (-1,1,1)
@@ -102,20 +110,7 @@ public partial class RenderSpace : Node3D
         if (data.camerasUpdate is not null) HandleCamerasUpdate(data.camerasUpdate);
         if (data.cameraPortalsUpdate is not null) HandleCameraPortalsUpdate(data.cameraPortalsUpdate);
         if (data.layersUpdate is not null) HandleLayersUpdate(data.layersUpdate);
-        if (data.reflectionProbeSH2Taks is not null)
-        {
-            if (!data.reflectionProbeSH2Taks.tasks.IsEmpty)
-            {
-                var tasks = SharedMemoryAccessor.Instance.AccessData(data.reflectionProbeSH2Taks.tasks);
-                for (var i = 0; i < tasks.Length; i++)
-                {
-                    // FrooxEngine hates this one little trick
-                    // (it crashes if we don't do anything with this specific task...)
-                    ref var reference = ref tasks[i];
-                    reference.result = ComputeResult.Failed;
-                }
-            }
-        }
+        HandleProbesUpdate(data);
     }
 
     private void HandleTransformUpdate(TransformsUpdate update)
@@ -136,7 +131,7 @@ public partial class RenderSpace : Node3D
         }
         while (Nodes.Count < update.targetTransformCount)
         {
-            var node = new TransformNode();
+            var node = new TransformNode { IsPrivate = _lastPrivate };
             AddChild(node);
             Nodes.Add(node);
         }

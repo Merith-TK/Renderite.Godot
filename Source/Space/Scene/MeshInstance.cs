@@ -31,15 +31,33 @@ public class MeshInstance : AssetSceneInstance
     /// </summary>
     public PropertyBlock[] PropertyBlocks = [];
 
-    private List<(MaterialInstance material, PropertyBlock block)> _acquired = [];
+    private List<(MaterialInstance material, PropertyBlock block, ProbeSet probes)> _acquired = [];
     private void SetMaterials(Action<List<Rid>> apply)
     {
         var previous = _acquired;
-        _acquired = Materials.Select((material, i) => (material, PropertyBlocks.ElementAtOrDefault(i))).Where(i => i.material is not null).ToList();
-        apply(Materials.Select((material, i) => material?.Acquire(PropertyBlocks.ElementAtOrDefault(i)) ?? new Rid()).ToList());
+        var used = Materials.Select((material, i) => (material, block: PropertyBlocks.ElementAtOrDefault(i), probes: material is { UsesProbes: true } ? Probes?.Get(material) : null)).ToArray();
+        _acquired = used.Where(i => i.material is not null).ToList();
+        apply(used.Select(i => i.material?.Acquire(i.block, false, i.probes) ?? new Rid()).ToList());
         //only now, so materials that are still used aren't made again
-        foreach (var (material, block) in previous) material.Release(block);
+        foreach (var (material, block, probes) in previous) material.Release(block, false, probes);
     }
+    /// <summary>
+    /// What this reflects, null for ReflectionProbes.Default
+    /// </summary>
+    public MeshProbes Probes
+    {
+        get;
+        set
+        {
+            if (Equals(field, value)) return;
+            field = value;
+            if (Materials.Any(i => i is { UsesProbes: true })) UpdateMaterials();
+        }
+    }
+    /// <summary>
+    /// Bounds in the world, what unity picks the probes by
+    /// </summary>
+    public virtual Aabb GlobalBounds => Base.GlobalTransform * Mesh.Bounds;
     public int SortingOrder { get; private set; }
     private bool _overlay;
     private bool IsOrdered => SortingOrder != 0 || _overlay;
@@ -294,6 +312,7 @@ public class MeshInstance : AssetSceneInstance
     protected override void UpdateTransform()
     {
         base.UpdateTransform();
+        ReflectionProbes.Invalidate(this);
         foreach (var layer in _layers) RenderingServer.InstanceSetTransform(layer, Base.GlobalTransform);
     }
     protected override void UpdateLayerMask()
@@ -359,6 +378,7 @@ public class MeshInstance : AssetSceneInstance
     protected virtual void OnMeshAssetChanged()
     {
         UpdateMaterials();
+        ReflectionProbes.Invalidate(this);
     }
     public override void Cleanup()
     {

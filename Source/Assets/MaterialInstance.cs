@@ -49,6 +49,7 @@ public class MaterialInstance
         {
             if (field == value) return;
             field = value;
+            UpdateDefaultProbes();
             ShaderChanged?.Invoke(this);
         }
     } = -1;
@@ -383,6 +384,8 @@ public class MaterialInstance
             UpdateInvisibleShader();
             //the new shader can declare different properties as colors
             _ = field?.ColorUniforms;
+            if (UsesProbes) UsingProbes[this] = true;
+            else UsingProbes.TryRemove(this, out _);
             lock (_lock)
                 foreach (var copy in _copies)
                 foreach (var material in copy.Passes)
@@ -481,6 +484,10 @@ public class MaterialInstance
     {
         public PropertyBlock Block;
         public bool Invisible;
+        /// <summary>
+        /// What it reflects, null for ReflectionProbes.Default
+        /// </summary>
+        public ProbeSet Probes;
         public Rid[] Passes;
         public int Users;
     }
@@ -502,16 +509,17 @@ public class MaterialInstance
     /// The material with a property block applied. Every call needs a call to Release later. Main thread only
     /// </summary>
     /// <param name="invisible">Only writes the stencil. For materials that start a mask</param>
-    public Rid Acquire(PropertyBlock block, bool invisible = false)
+    /// <param name="probes">What it reflects, null for ReflectionProbes.Default. Only if UsesProbes</param>
+    public Rid Acquire(PropertyBlock block, bool invisible = false, ProbeSet probes = null)
     {
-        if (block is null && !invisible) return MaterialRid;
+        if (block is null && !invisible && probes is null) return MaterialRid;
         _ = Shader?.ColorUniforms;
         lock (_lock)
         {
-            var copy = _copies.Find(i => i.Block == block && i.Invisible == invisible);
+            var copy = _copies.Find(i => i.Block == block && i.Invisible == invisible && Equals(i.Probes, probes));
             if (copy is null)
             {
-                copy = new Copy { Block = block, Invisible = invisible, Passes = [RenderingServer.MaterialCreate()] };
+                copy = new Copy { Block = block, Invisible = invisible, Probes = probes, Passes = [RenderingServer.MaterialCreate()] };
                 if (block is not null) block.Changed += OnBlockChanged;
                 _copies.Add(copy);
                 RenderingServer.MaterialSetShader(copy.Passes[0], ShaderOf(copy));
@@ -523,12 +531,12 @@ public class MaterialInstance
             return copy.Passes[0];
         }
     }
-    public void Release(PropertyBlock block, bool invisible = false)
+    public void Release(PropertyBlock block, bool invisible = false, ProbeSet probes = null)
     {
-        if (block is null && !invisible) return;
+        if (block is null && !invisible && probes is null) return;
         lock (_lock)
         {
-            var copy = _copies.Find(i => i.Block == block && i.Invisible == invisible);
+            var copy = _copies.Find(i => i.Block == block && i.Invisible == invisible && Equals(i.Probes, probes));
             if (copy is null || --copy.Users > 0) return;
             _copies.Remove(copy);
             if (block is not null) block.Changed -= OnBlockChanged;
@@ -544,10 +552,40 @@ public class MaterialInstance
             foreach (var material in _copies.Where(i => i.Block == block).SelectMany(i => i.Passes)) RenderingServer.MaterialSetParam(material, name, converted);
         }
     }
+    /// <summary>
+    /// Whether what it reflects matters
+    /// </summary>
+    public bool UsesProbes => Shader?.UsesProbes ?? false;
+    /// <summary>
+    /// Whether unity draws this without deferred rendering, see ReflectionProbes
+    /// </summary>
+    public bool ProbesPerObject => RenderQueue > 2500 || (Shader?.ProbesPerObject ?? false);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<MaterialInstance, bool> UsingProbes = new();
+    /// <summary>
+    /// Has to be called after ReflectionProbes.Default changed
+    /// </summary>
+    public static void UpdateAllDefaultProbes()
+    {
+        foreach (var material in UsingProbes.Keys) material.UpdateDefaultProbes();
+    }
+    private void UpdateDefaultProbes()
+    {
+        if (!UsesProbes) return;
+        lock (_lock)
+            foreach (var copy in _copies)
+                if (copy.Probes is null)
+                    foreach (var material in copy.Passes) ApplyProbes(copy, material);
+    }
+    private void ApplyProbes(Copy copy, Rid material)
+    {
+        if (!UsesProbes || (copy.Probes ?? ReflectionProbes.Default?.Get(this)) is not { } probes) return;
+        foreach (var (name, value) in probes.Parameters) RenderingServer.MaterialSetParam(material, name, value);
+    }
     private Rid ShaderOf(Copy copy) => copy.Invisible ? _invisibleShaderRid : _shaderRid;
 
     private void ApplyParams(Copy copy, Rid material)
     {
+        ApplyProbes(copy, material);
         foreach (var (name, value) in _params) RenderingServer.MaterialSetParam(material, name, ConvertColor(name, value));
         if (copy.Block is null) return;
         foreach (var (name, value) in copy.Block.Values) RenderingServer.MaterialSetParam(material, name, ConvertColor(name, value));

@@ -6,6 +6,7 @@
 #define PBS_TRANSPARENT
 #define DEFAULT_CULL_MODE 0
 #include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
+#define PROBES_PER_OBJECT
 #include "res://Resources/ShaderIncs/ResonitePBSSurface.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteDepthOffset.gdshaderinc"
 

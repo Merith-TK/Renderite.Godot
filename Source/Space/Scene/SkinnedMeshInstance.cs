@@ -115,9 +115,11 @@ public class SkinnedMeshInstance : MeshInstance
         SetBounds(node.GlobalTransform.AffineInverse() * bounds);
     }
     private void RootBoneOnGlobalTransformChanged(TransformNode obj) => UpdateBounds();
+    public override Aabb GlobalBounds => (GodotObject.IsInstanceValid(_rootBone) ? _rootBone : Base).GlobalTransform * (_bounds ?? Mesh.Bounds);
     private void UpdateBounds()
     {
         if (InstanceRid == NullRid) return;
+        ReflectionProbes.Invalidate(this);
         var bounds = _bounds ?? new Aabb(); //an empty one resets it to the mesh's
         if (_bounds.HasValue && GodotObject.IsInstanceValid(_rootBone) && _rootBone != Base)
             bounds = Base.GlobalTransform.AffineInverse() * _rootBone.GlobalTransform * bounds;
