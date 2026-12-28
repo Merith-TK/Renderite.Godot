@@ -108,7 +108,7 @@ public partial class QaMode : Node
             case "speed":
                 return await MeasureSpeed();
             case "key":
-                await PressKey(Enum.Parse<Key>(command[1], true));
+                await PressKeys(command[1].Split('+').Select(i => Enum.Parse<Key>(i, true)).ToArray());
                 return "";
             case "mouse":
                 MousePosition = new Vector2(command[1].ToFloat(), command[2].ToFloat());
@@ -151,12 +151,22 @@ public partial class QaMode : Node
         return System.FormattableString.Invariant($"{times.Average():0.00} {times.Max():0.00} {draws}");
     }
 
-    private async Task PressKey(Key key)
+    private async Task PressKeys(Key[] keys)
     {
-        Input.ParseInputEvent(new InputEventKey { Device = Device, Keycode = key, PhysicalKeycode = key, Pressed = true });
-        await WaitForHost();
-        Input.ParseInputEvent(new InputEventKey { Device = Device, Keycode = key, PhysicalKeycode = key, Pressed = false });
+        foreach (var key in keys)
+        {
+            Input.ParseInputEvent(KeyEvent(key, true));
+            await WaitForHost();
+        }
+        foreach (var key in keys.Reverse())
+            Input.ParseInputEvent(KeyEvent(key, false));
     }
+    //resonite tells the left and right modifier keys apart
+    private static InputEventKey KeyEvent(Key key, bool pressed) => new()
+    {
+        Device = Device, Keycode = key, PhysicalKeycode = key, Pressed = pressed,
+        Location = key is Key.Ctrl or Key.Shift or Key.Alt or Key.Meta ? KeyLocation.Left : KeyLocation.Unspecified,
+    };
 
     /// <summary>
     /// Waits long enough for the host to see an input, it runs at its own pace
