@@ -38,6 +38,7 @@ public class AssetManager
     public MaterialManager MaterialManager = new();
     public Dictionary<int, MeshAsset> Meshes = new();
     public TextureManager TextureManager = new();
+    public RenderBufferManager RenderBuffers = new();
 
     public MeshAsset GetMesh(int index)
     {
@@ -202,6 +203,9 @@ public class AssetManager
                     PackerMemoryPool.Instance.Return(unloadTexture3D);
                     break;
                 }
+            default:
+                RenderBuffers.Handle(command);
+                break;
         }
     }
 }

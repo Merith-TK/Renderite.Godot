@@ -61,12 +61,19 @@ public enum ShaderVariant
 
     //the material has an _OffsetFactor or _OffsetUnits, see ResoniteDepthOffset.gdshaderinc
     DepthOffset         = 0b00000000_01000000_00000000_00000000,
+
+    //draws particles, see ParticleShader
+    ParticlesMask       = 0b00000001_10000000_00000000_00000000,
+    ParticleBillboards  = 0b00000000_10000000_00000000_00000000,
+    ParticleMeshes      = 0b00000001_00000000_00000000_00000000,
+    ParticleTrails      = 0b00000001_10000000_00000000_00000000,
 }
 
 public static class ShaderVariantBits
 {
     public const int StencilCompareShift = 9;
     public const int StencilRefShift = 13;
+    public const int ParticlesShift = 23;
 }
 
 /// <summary>
@@ -102,6 +109,7 @@ public class ShaderInstance
         {
             field = value;
             _colorUniforms = null;
+            _particleShader = null;
             ParsePasses();
         }
     }
@@ -169,88 +177,111 @@ public class ShaderInstance
     /// </summary>
     public bool IsFilter;
 
+    private string _particleShader;
+
+    //the shaders for particles are made on the main thread, all others on the one for materials
     public void Return(ShaderVariant variant)
     {
-        if (!_shaderMap.TryGetValue(variant, out var value)) return;
-        value.Users--;
-        if (value.Users <= 0) _shaderMap.Remove(variant);
+        lock (_shaderMap)
+        {
+            if (!_shaderMap.TryGetValue(variant, out var value)) return;
+            value.Users--;
+            //particle systems come and go all the time, making their shader again would take too long
+            if (value.Users <= 0 && (variant & ShaderVariant.ParticlesMask) == 0) _shaderMap.Remove(variant);
+        }
     }
     public Rid GetShader(ShaderVariant variant)
     {
-        if (!_shaderMap.TryGetValue(variant, out var value))
-        {
-            value = new InternalShader();
-            if (variant == 0) value.Shader.Code = BaseShader;
-            else
+        InternalShader value;
+        lock (_shaderMap)
+            if (_shaderMap.TryGetValue(variant, out value))
             {
-                var code = new StringBuilder();
-                
-                //blend mode variant
-                var blend = variant & ShaderVariant.BlendModeMask;
-                if (blend > 0) code.Append($"#define BLEND_MODE {((int)blend) - 1}\n");
-
-                //cull mode variant
-                var cull = variant & ShaderVariant.CullModeMask;
-                if (cull > 0)
-                {
-                    switch (cull)
-                    {
-                        case ShaderVariant.CullModeOff:
-                            code.Append("#define CULL_MODE 0\n");
-                            break;
-                        case ShaderVariant.CullModeFront:
-                            code.Append("#define CULL_MODE 1\n");
-                            break;
-                        case ShaderVariant.CullModeBack:
-                            code.Append("#define CULL_MODE 2\n");
-                            break;
-                    }
-                }
-
-                //depth test variant
-                var depth = variant & ShaderVariant.ZTestMask;
-                if (depth > 0) code.Append(depth is ShaderVariant.ZTestInvert ? "#define ZTEST_MODE 1\n" : "#define ZTEST_MODE 2\n");
-
-                var zwrite = variant & ShaderVariant.ZWriteMask;
-                if (zwrite > 0) code.Append(zwrite is ShaderVariant.ZWriteOn ? "#define ZWRITE_MODE 0\n" : "#define ZWRITE_MODE 1\n");
-
-                //stencil variant, consumed by ResoniteStencil.gdshaderinc
-                var compare = ((int)(variant & ShaderVariant.StencilCompareMask)) >> ShaderVariantBits.StencilCompareShift;
-                if (compare > 0)
-                {
-                    var compareKeyword = (StencilCompare)(compare - 1) switch
-                    {
-                        StencilCompare.Less => "compare_less",
-                        StencilCompare.Equal => "compare_equal",
-                        StencilCompare.LessOrEqual => "compare_less_or_equal",
-                        StencilCompare.Greater => "compare_greater",
-                        StencilCompare.NotEqual => "compare_not_equal",
-                        StencilCompare.GreaterOrEqual => "compare_greater_or_equal",
-                        _ => "compare_always",
-                    };
-                    var write = (variant & ShaderVariant.StencilWrite) != 0;
-                    var read = compareKeyword != "compare_always";
-                    var reference = ((int)(variant & ShaderVariant.StencilRefMask)) >> ShaderVariantBits.StencilRefShift;
-                    var flags = (read, write) switch
-                    {
-                        (true, true) => "read, write",
-                        (false, true) => "write",
-                        _ => "read",
-                    };
-                    code.Append($"#define STENCIL_MODE_ARGS {flags}, {compareKeyword}, {reference}\n");
-                    if (read) code.Append("#define STENCIL_READ\n");
-                }
-
-                if ((variant & ShaderVariant.ColorMaskNone) != 0) code.Append("#define COLOR_MASK_NONE\n");
-
-                if ((variant & ShaderVariant.DepthOffset) != 0) code.Append("#define DEPTH_OFFSET\n");
-
-                code.Append(BaseShader);
-                value.Shader.Code = code.ToString();
+                value.Users++;
+                return value.Rid;
             }
-            _shaderMap[variant] = value;
+        value = CreateShader(variant);
+        lock (_shaderMap)
+        {
+            if (!_shaderMap.TryAdd(variant, value)) value = _shaderMap[variant];
+            value.Users++;
+            return value.Rid;
         }
-        value.Users++;
-        return value.Rid;
+    }
+    private InternalShader CreateShader(ShaderVariant variant)
+    {
+        var value = new InternalShader();
+        if (variant == 0) value.Shader.Code = BaseShader;
+        else
+        {
+            var code = new StringBuilder();
+            
+            //blend mode variant
+            var blend = variant & ShaderVariant.BlendModeMask;
+            if (blend > 0) code.Append($"#define BLEND_MODE {((int)blend) - 1}\n");
+
+            //cull mode variant
+            var cull = variant & ShaderVariant.CullModeMask;
+            if (cull > 0)
+            {
+                switch (cull)
+                {
+                    case ShaderVariant.CullModeOff:
+                        code.Append("#define CULL_MODE 0\n");
+                        break;
+                    case ShaderVariant.CullModeFront:
+                        code.Append("#define CULL_MODE 1\n");
+                        break;
+                    case ShaderVariant.CullModeBack:
+                        code.Append("#define CULL_MODE 2\n");
+                        break;
+                }
+            }
+
+            //depth test variant
+            var depth = variant & ShaderVariant.ZTestMask;
+            if (depth > 0) code.Append(depth is ShaderVariant.ZTestInvert ? "#define ZTEST_MODE 1\n" : "#define ZTEST_MODE 2\n");
+
+            var zwrite = variant & ShaderVariant.ZWriteMask;
+            if (zwrite > 0) code.Append(zwrite is ShaderVariant.ZWriteOn ? "#define ZWRITE_MODE 0\n" : "#define ZWRITE_MODE 1\n");
+
+            //stencil variant, consumed by ResoniteStencil.gdshaderinc
+            var compare = ((int)(variant & ShaderVariant.StencilCompareMask)) >> ShaderVariantBits.StencilCompareShift;
+            if (compare > 0)
+            {
+                var compareKeyword = (StencilCompare)(compare - 1) switch
+                {
+                    StencilCompare.Less => "compare_less",
+                    StencilCompare.Equal => "compare_equal",
+                    StencilCompare.LessOrEqual => "compare_less_or_equal",
+                    StencilCompare.Greater => "compare_greater",
+                    StencilCompare.NotEqual => "compare_not_equal",
+                    StencilCompare.GreaterOrEqual => "compare_greater_or_equal",
+                    _ => "compare_always",
+                };
+                var write = (variant & ShaderVariant.StencilWrite) != 0;
+                var read = compareKeyword != "compare_always";
+                var reference = ((int)(variant & ShaderVariant.StencilRefMask)) >> ShaderVariantBits.StencilRefShift;
+                var flags = (read, write) switch
+                {
+                    (true, true) => "read, write",
+                    (false, true) => "write",
+                    _ => "read",
+                };
+                code.Append($"#define STENCIL_MODE_ARGS {flags}, {compareKeyword}, {reference}\n");
+                if (read) code.Append("#define STENCIL_READ\n");
+            }
+
+            if ((variant & ShaderVariant.ColorMaskNone) != 0) code.Append("#define COLOR_MASK_NONE\n");
+
+            if ((variant & ShaderVariant.DepthOffset) != 0) code.Append("#define DEPTH_OFFSET\n");
+
+            var particles = (int)(variant & ShaderVariant.ParticlesMask) >> ShaderVariantBits.ParticlesShift;
+            if (particles > 0) code.Append($"#define RENDERITE_PARTICLES {particles}\n");
+            if (particles > 0 && (variant & ShaderVariant.ParticlesMask) is not ShaderVariant.ParticleMeshes) code.Append("#define RENDERITE_PARTICLES_ONLY_UV\n");
+
+            code.Append(particles > 0 ? _particleShader ??= ParticleShader.Convert(BaseShader) : BaseShader);
+            value.Shader.Code = code.ToString();
+        }
+        return value;
     }
 }

@@ -1,0 +1,274 @@
+// Unity's side of tools/particles.py, which copies it to a temporary project (it ends in .txt so that the renderer isn't built with it).
+// Sets the particle system up like Resonite's unity renderer
+using System;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+public static class ParticleCompare
+{
+    [Serializable] public class Node { public float[] position, rotation, scale; }
+    [Serializable] public class View { public float[] position, target; public float roll, fov, size; public bool orthographic; }
+    [Serializable] public class MeshData { public string name; public float[] positions, normals, tangents, uv; public int[] colors, indices, submeshes; }
+    [Serializable] public class MaterialData { public string shader; public string[] keywords; public string texture, normalMap; public float[] color; public float srcBlend, dstBlend, zWrite, cull; public int queue; }
+    [Serializable]
+    public class Renderer
+    {
+        public string kind; //billboard, mesh, trail or lights
+        public int alignment, textureMode, lightType, shadow;
+        public float minSize, maxSize;
+        public bool lighting;
+        public int[] grid, frames, trails;
+        public float[] positions, rotations, sizes, colors, lights;
+        public string mesh;
+        public MaterialData material;
+        public Node node;
+    }
+    [Serializable] public class Case { public string name; public int width, height; public View camera; public Renderer[] renderers; }
+    [Serializable] public class Cases { public MeshData[] meshes; public Case[] cases; }
+
+    static Cases cases;
+
+    static Vector3 V3(float[] a, int i = 0) { return new Vector3(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]); }
+    static Quaternion Q(float[] a, int i = 0) { return new Quaternion(a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]); }
+    static Color C(float[] a, int i = 0) { return new Color(a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]); }
+
+    public static void Run()
+    {
+        try
+        {
+            PlayerSettings.colorSpace = ColorSpace.Linear;
+            QualitySettings.pixelLightCount = 8;
+            QualitySettings.shadowDistance = 50;
+            GraphicsSettings.lightsUseLinearIntensity = false;
+            var folder = Environment.GetEnvironmentVariable("PARTICLES_FOLDER");
+            cases = JsonUtility.FromJson<Cases>(File.ReadAllText(Path.Combine(folder, "cases.json")));
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = Color.black;
+            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+            RenderSettings.skybox = null;
+            foreach (var c in cases.cases) Render(c, Path.Combine(folder, "unity"));
+            EditorApplication.Exit(0);
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            EditorApplication.Exit(1);
+        }
+    }
+
+    static void Render(Case c, string folder)
+    {
+        var root = new GameObject("case");
+        foreach (var r in c.renderers) Create(r, root.transform);
+        var camera = new GameObject("camera").AddComponent<Camera>();
+        camera.transform.SetParent(root.transform);
+        camera.transform.position = V3(c.camera.position);
+        camera.transform.LookAt(V3(c.camera.target));
+        camera.transform.rotation *= Quaternion.Euler(0, 0, c.camera.roll);
+        camera.fieldOfView = c.camera.fov;
+        camera.orthographic = c.camera.orthographic;
+        camera.orthographicSize = c.camera.size;
+        camera.nearClipPlane = 0.05f;
+        camera.farClipPlane = 100;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = new Color(0.25f, 0.25f, 0.3f, 1);
+        camera.allowHDR = true;
+        var target = new RenderTexture(c.width, c.height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
+        camera.targetTexture = target;
+        camera.Render();
+        camera.Render();
+        RenderTexture.active = target;
+        var image = new Texture2D(c.width, c.height, TextureFormat.RGB24, false);
+        image.ReadPixels(new Rect(0, 0, c.width, c.height), 0, 0);
+        image.Apply();
+        RenderTexture.active = null;
+        File.WriteAllBytes(Path.Combine(folder, c.name + ".png"), image.EncodeToPNG());
+        UnityEngine.Object.DestroyImmediate(root);
+    }
+
+    static Mesh CreateMesh(string name)
+    {
+        var data = cases.meshes.First(m => m.name == name);
+        var count = data.positions.Length / 3;
+        var mesh = new Mesh
+        {
+            vertices = Enumerable.Range(0, count).Select(i => V3(data.positions, i)).ToArray(),
+            normals = Enumerable.Range(0, count).Select(i => V3(data.normals, i)).ToArray(),
+            tangents = Enumerable.Range(0, count).Select(i => (Vector4)C(data.tangents, i)).ToArray(),
+            uv = Enumerable.Range(0, count).Select(i => new Vector2(data.uv[i * 2], data.uv[i * 2 + 1])).ToArray(),
+            colors32 = Enumerable.Range(0, count).Select(i => new Color32((byte)data.colors[i * 4], (byte)data.colors[i * 4 + 1], (byte)data.colors[i * 4 + 2], (byte)data.colors[i * 4 + 3])).ToArray(),
+            subMeshCount = data.submeshes.Length,
+        };
+        var start = 0;
+        for (var i = 0; i < data.submeshes.Length; start += data.submeshes[i++]) mesh.SetTriangles(data.indices.Skip(start).Take(data.submeshes[i]).ToArray(), i);
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    static Material CreateMaterial(MaterialData data)
+    {
+        var shader = Shader.Find(data.shader);
+        if (shader == null) throw new Exception("no shader " + data.shader);
+        var material = new Material(shader) { shaderKeywords = data.keywords, renderQueue = data.queue };
+        material.SetColor("_Color", C(data.color));
+        material.SetFloat("_SrcBlend", data.srcBlend);
+        material.SetFloat("_DstBlend", data.dstBlend);
+        material.SetFloat("_ZWrite", data.zWrite);
+        material.SetFloat("_Cull", data.cull);
+        material.SetFloat("_ZTest", 4);
+        if (data.texture != "") material.SetTexture(data.shader == "Unlit" ? "_Tex" : "_MainTex", LoadTexture(data.texture, false));
+        if (data.normalMap != "") material.SetTexture("_NormalMap", LoadTexture(data.normalMap, true));
+        return material;
+    }
+    static Texture LoadTexture(string path, bool linear)
+    {
+        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false, linear);
+        texture.LoadImage(File.ReadAllBytes(path));
+        texture.wrapMode = TextureWrapMode.Repeat;
+        return texture;
+    }
+
+    static void Create(Renderer r, Transform root)
+    {
+        var node = new GameObject(r.kind);
+        node.transform.SetParent(root);
+        node.transform.localPosition = V3(r.node.position);
+        node.transform.localRotation = Q(r.node.rotation);
+        node.transform.localScale = V3(r.node.scale);
+        if (r.kind == "lights")
+        {
+            CreateLights(r, node.transform);
+            return;
+        }
+        var system = node.AddComponent<ParticleSystem>();
+        var renderer = node.GetComponent<ParticleSystemRenderer>();
+        var main = system.main;
+        main.playOnAwake = false;
+        main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+        main.simulationSpace = ParticleSystemSimulationSpace.Local;
+        renderer.lengthScale = 1;
+        renderer.velocityScale = 0;
+        var sheet = system.textureSheetAnimation;
+        var trails = system.trails;
+        if (r.kind == "trail")
+        {
+            renderer.renderMode = ParticleSystemRenderMode.None;
+            trails.enabled = true;
+            trails.mode = ParticleSystemTrailMode.Ribbon;
+            trails.ribbonCount = 1;
+        }
+        if (r.kind == "mesh") renderer.renderMode = ParticleSystemRenderMode.Mesh;
+        system.Pause();
+
+        var material = CreateMaterial(r.material);
+        renderer.allowRoll = r.alignment != 1;
+        var velocity = false;
+        var stretch = false;
+        if (r.kind == "billboard")
+        {
+            renderer.sharedMaterial = material;
+            renderer.minParticleSize = r.minSize;
+            renderer.maxParticleSize = r.maxSize;
+            renderer.alignment = new[] { ParticleSystemRenderSpace.View, ParticleSystemRenderSpace.Facing, ParticleSystemRenderSpace.Velocity, ParticleSystemRenderSpace.Velocity, ParticleSystemRenderSpace.View }[r.alignment];
+            renderer.renderMode = r.alignment == 4 ? ParticleSystemRenderMode.Stretch : ParticleSystemRenderMode.Billboard;
+            velocity = r.alignment == 2 || r.alignment == 3;
+            stretch = r.alignment == 4;
+        }
+        if (r.kind == "mesh")
+        {
+            renderer.sharedMaterial = material;
+            renderer.mesh = CreateMesh(r.mesh);
+            renderer.alignment = new[] { ParticleSystemRenderSpace.View, ParticleSystemRenderSpace.Facing, ParticleSystemRenderSpace.Local, ParticleSystemRenderSpace.Local }[r.alignment];
+        }
+        if (r.kind == "trail")
+        {
+            renderer.trailMaterial = material;
+            trails.textureMode = (ParticleSystemTrailTextureMode)r.textureMode;
+            trails.generateLightingData = r.lighting;
+            SetTrails(system, r);
+            return;
+        }
+
+        var count = r.positions.Length / 3;
+        if (r.frames.Length > 0)
+        {
+            sheet.enabled = true;
+            sheet.numTilesX = r.grid[0];
+            sheet.numTilesY = r.grid[1];
+        }
+        var particles = new ParticleSystem.Particle[count];
+        for (var i = 0; i < count; i++)
+        {
+            var rotation = Q(r.rotations, i);
+            var particle = new ParticleSystem.Particle { position = V3(r.positions, i), startSize3D = V3(r.sizes, i), startColor = C(r.colors, i), startLifetime = 1, remainingLifetime = 1 };
+            if (stretch) particle.velocity = rotation * Vector3.forward;
+            else if (velocity)
+            {
+                var forward = rotation * Vector3.forward;
+                if (Vector3.Dot(forward, Vector3.forward) >= 0.999999f) forward = new Vector3(forward.x + 1e-5f, forward.y, forward.z).normalized;
+                particle.velocity = forward;
+                particle.rotation = Vector3.SignedAngle(Quaternion.LookRotation(forward, Vector3.forward) * Vector3.up, rotation * Vector3.up, forward) * -1;
+            }
+            else particle.rotation3D = Quaternion.LookRotation(rotation * Vector3.forward, rotation * Vector3.up).eulerAngles;
+            if (r.frames.Length > 0)
+            {
+                var last = r.grid[0] * r.grid[1] - 1;
+                particle.startLifetime = last;
+                particle.remainingLifetime = Mathf.Max(last - r.frames[i], 0.5f);
+            }
+            particles[i] = particle;
+        }
+        system.SetParticles(particles);
+    }
+
+    static void SetTrails(ParticleSystem system, Renderer r)
+    {
+        var count = r.trails.Length / 4;
+        var longest = Enumerable.Range(0, count).Max(t => r.trails[t * 4 + 3]) + 2;
+        var particles = new ParticleSystem.Particle[longest * count];
+        for (var t = 0; t < count; t++)
+        {
+            int offset = r.trails[t * 4], capacity = r.trails[t * 4 + 1], start = r.trails[t * 4 + 2], length = r.trails[t * 4 + 3];
+            for (var i = 0; i < longest; i++)
+            {
+                var point = Mathf.Clamp(i - 1, 0, length - 1);
+                var index = offset + (start + point) % capacity;
+                var padding = i - 1 != point;
+                particles[t + i * count] = new ParticleSystem.Particle
+                {
+                    position = V3(r.positions, index),
+                    startColor = padding && i > 0 && i < longest - 1 ? default(Color) : C(r.colors, index),
+                    startSize = padding ? 0 : r.sizes[index],
+                    startLifetime = particles.Length + 1,
+                    remainingLifetime = particles.Length + 1 - (t + i * count),
+                };
+            }
+        }
+        var trails = system.trails;
+        trails.ribbonCount = count;
+        system.SetParticles(particles);
+    }
+
+    static void CreateLights(Renderer r, Transform node)
+    {
+        var scale = (node.lossyScale.x + node.lossyScale.y + node.lossyScale.z) / 3;
+        for (var i = 0; i < r.lights.Length / 13; i++)
+        {
+            var data = r.lights.Skip(i * 13).Take(13).ToArray();
+            var light = new GameObject("light").AddComponent<Light>();
+            light.transform.SetParent(node, false);
+            light.transform.localPosition = V3(data);
+            light.transform.localRotation = new Quaternion(data[3], data[4], data[5], data[6]);
+            light.type = new[] { LightType.Point, LightType.Directional, LightType.Spot }[r.lightType];
+            light.color = new Color(data[7], data[8], data[9]);
+            light.intensity = data[10];
+            light.range = data[11] * scale;
+            light.spotAngle = data[12];
+            light.shadows = new[] { LightShadows.None, LightShadows.Hard, LightShadows.Soft }[r.shadow];
+            light.renderMode = LightRenderMode.ForcePixel;
+        }
+    }
+}

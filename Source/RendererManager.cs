@@ -177,6 +177,7 @@ public partial class RendererManager : Node
     {
         LastFrameIndex = submitData.frameIndex;
         MeshAsset.ApplyUploads();
+        AssetManager.RenderBuffers.ApplyUploads();
         MeshInstance.RefreshChanged();
 
         foreach (var id in Spaces.Keys)
