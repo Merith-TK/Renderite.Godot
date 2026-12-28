@@ -63,6 +63,21 @@ public static class ProbeRenderer
         (Vector3.Left, Vector3.Up), (Vector3.Right, Vector3.Up), (Vector3.Up, Vector3.Forward), (Vector3.Down, Vector3.Back), (Vector3.Back, Vector3.Up), (Vector3.Forward, Vector3.Up),
     }.Select(i => Basis.LookingAt(i.forward, i.up)).ToArray();
 
+    /// <summary>
+    /// Only for closing
+    /// </summary>
+    public static void Free()
+    {
+        _current = null;
+        Jobs.Clear();
+        foreach (var viewport in _viewports ?? []) RenderingServer.FreeRid(viewport);
+        foreach (var camera in _cameras ?? []) RenderingServer.FreeRid(camera);
+        _viewports = _cameras = null;
+        _scratch?.Free();
+        _scratch = null;
+        _environment = null;
+    }
+
     public static void Add(ProbeRenderJob job) => Jobs.Enqueue(job);
 
     private static bool IsPossible(ProbeRenderJob job) => GodotObject.IsInstanceValid(job.Node) && job.Node.IsInsideTree() && job.Node.IsVisibleInTree() && RenderingServer.GetRenderingDevice() is not null;

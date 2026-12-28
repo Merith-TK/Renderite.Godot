@@ -125,6 +125,12 @@ public partial class RendererManager : Node
         }
         AssetManager.TextureManager.Videos.Stop();
         AssetManager.TextureManager.Desktops.Stop();
+        //godot crashes in its own cleanup if they are left
+        foreach (var space in Spaces.Values) space.Cleanup();
+        Spaces.Clear();
+        ProbeRenderer.Free();
+        SkyboxManager.Reset();
+        AssetManager.FreeAll();
     }
     private volatile bool _closing;
     private int _runningCommands;

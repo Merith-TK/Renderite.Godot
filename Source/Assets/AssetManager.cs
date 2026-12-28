@@ -43,6 +43,20 @@ public class AssetManager
     public TextureManager TextureManager = new();
     public RenderBufferManager RenderBuffers = new();
 
+    /// <summary>
+    /// Frees everything. Only for closing, after everything in the scene is gone and when no command is handled anymore. Godot can crash
+    /// if it has to do this itself
+    /// </summary>
+    public void FreeAll()
+    {
+        MeshAsset.ApplyUploads();
+        foreach (var material in MaterialManager.Materials.Values) material.Cleanup();
+        MaterialManager.Materials.Clear();
+        foreach (var mesh in Meshes.Values) mesh.Free();
+        Meshes.Clear();
+        TextureManager.FreeAll();
+    }
+
     public MeshAsset GetMesh(int index)
     {
         if (index < 0) return null;
