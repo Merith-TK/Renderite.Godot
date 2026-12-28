@@ -187,7 +187,7 @@ public class LodGroupInstance : SceneInstance
         //QualitySettings.lodBias in unity
         var bias = output.IsVRActive ? 3.8f : 2f;
         foreach (var space in spaces)
-            if (space.IsActive)
+            if (space.IsActive || changed) //the masks of the old cameras must not stay anywhere
                 foreach (var group in space.LodGroups) group.Update(bias, changed);
     }
 }

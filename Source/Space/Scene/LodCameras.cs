@@ -40,7 +40,7 @@ public static class LodCameras
 
     private static readonly List<(ILodCamera camera, LodView view)> Current = [];
     private static readonly List<(ILodCamera camera, uint cullMask)> Previous = [];
-    private static readonly HashSet<ILodCamera> WithMask = [];
+    private static readonly Dictionary<ILodCamera, uint> Masks = new();
     private static bool _outOfMasksWarned;
 
     public static int Count => Current.Count;
@@ -90,7 +90,9 @@ public static class LodCameras
             var (camera, view) = Current[i];
             if ((view.CullMask & mask) == 0) continue;
             if (camera.LodMask == 0) AssignMask(camera);
-            if ((visible & 1u << i) != 0) result |= camera.LodMask;
+            if ((visible & 1u << i) == 0) continue;
+            if (camera.LodMask == 0) return mask; //two levels at the same time are better than none
+            result |= camera.LodMask;
         }
         return result;
     }
@@ -99,12 +101,12 @@ public static class LodCameras
         var mask = CameraInstance.TakeMask();
         if (mask == 0)
         {
-            if (!_outOfMasksWarned) GD.PushWarning("Too many cameras see different levels of LOD groups, some objects are missing in them");
+            if (!_outOfMasksWarned) GD.PushWarning("Too many cameras see different levels of LOD groups, some objects show several at once");
             _outOfMasksWarned = true;
             return;
         }
         camera.LodMask = mask;
-        WithMask.Add(camera);
+        Masks[camera] = mask;
     }
 
     /// <summary>
@@ -113,8 +115,8 @@ public static class LodCameras
     public static void Release(ILodCamera camera)
     {
         Current.RemoveAll(i => i.camera == camera);
-        if (!WithMask.Remove(camera)) return;
-        CameraInstance.ReturnMask(camera.LodMask);
+        if (!Masks.Remove(camera, out var mask)) return;
+        CameraInstance.ReturnMask(mask);
         camera.LodMask = 0;
     }
 }

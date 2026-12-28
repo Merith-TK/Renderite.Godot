@@ -108,6 +108,7 @@ public static class SplatDrawing
     private static Buffers _buffers;
     private static Rid _sampler, _placeholder;
     private static int _framesWithout;
+    private static int _tooMany = int.MaxValue;
 
     /// <summary>
     /// Collects what the cameras of this frame draw. Call this after everything has its final transform, on the main thread
@@ -115,7 +116,6 @@ public static class SplatDrawing
     public static void Update(ICollection<RenderSpace> spaces)
     {
         if (!IsSupported) return;
-        GaussianSplatAsset.FreeReplaced();
         Current.Clear();
         if (!IsLoaded) return;
         foreach (var space in spaces)
@@ -123,7 +123,7 @@ public static class SplatDrawing
             if (!space.IsActive) continue;
             foreach (var splats in space.GaussianSplats)
             {
-                if (splats.Asset?.Current is not { } data || !splats.Base.IsVisibleInTree()) continue;
+                if (splats.Asset?.Current is not { } data || data.SplatCount >= _tooMany || !splats.Base.IsVisibleInTree()) continue;
                 var state = splats.State;
                 Current.Add(new Drawn(data, splats.Base.GlobalTransform, splats.Base.LayerMask, state.sizeScale, state.opacityScale, Math.Min(state.maxSHOrder, 3), state.sphericalHamornicsOnly));
             }
@@ -143,7 +143,19 @@ public static class SplatDrawing
         if (_buffers is null || _buffers.Capacity < largest)
         {
             _buffers?.Free();
-            _buffers = new Buffers(largest);
+            _buffers = null;
+            try
+            {
+                _buffers = new Buffers(largest);
+            }
+            catch (OutOfMemoryException ex)
+            {
+                GD.PrintErr($"Can't draw {largest} gaussian splats: {ex.Message}");
+                _tooMany = largest;
+                Current.Clear();
+                SplatCameras.SetEnabled(false);
+                return;
+            }
         }
         if (!_sampler.IsValid)
         {

@@ -190,6 +190,7 @@ public partial class RendererManager : Node
     {
         LastFrameIndex = submitData.frameIndex;
         MeshAsset.ApplyUploads();
+        GaussianSplatAsset.FreeReplaced();
         MeshInstance.RefreshChanged();
 
         foreach (var id in Spaces.Keys)

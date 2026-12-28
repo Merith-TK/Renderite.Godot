@@ -15,7 +15,7 @@ public static class SplatCameras
     private static bool _enabled;
 
     /// <summary>
-    /// Call this for every change of a cull mask that has more than the default layer
+    /// Call this for every change of a cull mask that isn't just the default layer
     /// </summary>
     public static void SetCullMask(Rid camera, uint mask)
     {
@@ -25,7 +25,7 @@ public static class SplatCameras
     public static void Remove(Rid camera)
     {
         Masks.Remove(camera);
-        Effects.Remove(camera);
+        if (Effects.Remove(camera, out var effect)) effect.Free();
     }
     private static void Apply(Rid camera, uint mask)
     {
@@ -69,6 +69,16 @@ public partial class SplatEffect : CompositorEffect
         EffectCallbackType = EffectCallbackTypeEnum.PreTransparent;
         AccessResolvedDepth = true; //the splats are drawn without multisampling
         Compositor = new Compositor { CompositorEffects = [this] };
+    }
+
+    /// <summary>
+    /// The effect and its compositor refer to each other
+    /// </summary>
+    public void Free()
+    {
+        Compositor.CompositorEffects = [];
+        Compositor.Dispose();
+        Dispose();
     }
 
     public override void _RenderCallback(int effectCallbackType, RenderData renderData) => SplatDrawing.Draw(renderData, CullMask);

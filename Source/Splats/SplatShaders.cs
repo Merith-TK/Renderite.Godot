@@ -27,7 +27,11 @@ public static class SplatShaders
         return (shader, Device.ComputePipelineCreate(shader));
     }
 
-    public static Rid CreateBuffer(long bytes, RenderingDevice.StorageBufferUsage usage = 0) => Device.StorageBufferCreate((uint)bytes, [], usage);
+    public static Rid CreateBuffer(long bytes, RenderingDevice.StorageBufferUsage usage = 0) 
+    {
+        var buffer = bytes <= uint.MaxValue ? Device.StorageBufferCreate((uint)bytes, [], usage) : new Rid();
+        return buffer.IsValid ? buffer : throw new OutOfMemoryException($"No buffer of {bytes} bytes");
+    }
 
     public static RDUniform Uniform(int binding, Rid buffer, RenderingDevice.UniformType type = RenderingDevice.UniformType.StorageBuffer)
     {
