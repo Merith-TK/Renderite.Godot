@@ -166,7 +166,7 @@ public class SkinnedMeshInstance : MeshInstance
     {
         blendshapes = Mesh?.Blendshapes;
         if (blendshapes is null) return false;
-        _frameWeights = new float[blendshapes.FrameCount];
+        if (_frameWeights?.Length != blendshapes.FrameCount) _frameWeights = new float[blendshapes.FrameCount];
         return blendshapes.GetFrameWeights(BlendShapeValues, _frameWeights);
     }
     /// <summary>
