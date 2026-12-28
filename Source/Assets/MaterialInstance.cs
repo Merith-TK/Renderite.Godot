@@ -353,6 +353,14 @@ public class MaterialInstance
         yield return ($"{name}_Linear", rid); //cubemaps and volumes
         yield return ($"{name}_Clamped", rid);
         yield return ($"{name}_Anisotropic", rid);
+        foreach (var parameter in FlagsParameters(id, entry)) yield return parameter;
+    }
+    /// <summary>
+    /// The parameters that can change while a texture is used
+    /// </summary>
+    public static IEnumerable<(StringName name, Variant value)> FlagsParameters(int id, TextureEntry entry)
+    {
+        if (entry is RenderTextureEntry { RightEye: { } right }) yield return ($"{MaterialManager.PropertyIdMap[id]}_RightEye", right.Rid);
         yield return (FlagsParameter(id), entry is not null ? (int)entry.Flags : 0);
     }
     public static StringName FlagsParameter(int id) => $"{MaterialManager.PropertyIdMap[id]}_Flags";
@@ -367,7 +375,8 @@ public class MaterialInstance
     }
     private void EntryOnFlagsChanged(TextureEntry obj)
     {
-        foreach (var id in _textureCache.Where(i => i.Value == obj).Select(i => i.Key)) SetParam(FlagsParameter(id), (int)obj.Flags);
+        foreach (var id in _textureCache.Where(i => i.Value == obj).Select(i => i.Key))
+            foreach (var (name, value) in FlagsParameters(id, obj)) SetParam(name, value);
     }
 
     public ShaderInstance Shader

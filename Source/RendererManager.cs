@@ -279,7 +279,7 @@ public partial class RendererManager : Node
         ReflectionProbes.Update(Spaces.Values);
         ReflectionProbeInstance.FreeUnused();
         ProbeRenderer.Update();
-        CameraPortalInstance.UpdateAll(Spaces.Values, HeadOutputManager.Instance.Camera);
+        CameraPortalInstance.UpdateAll(Spaces.Values, HeadOutputManager.Instance);
         FilterBackdrop.Update(Spaces.Values);
         MeshInstance.RestoreMasks();
         DeformedMesh.UpdateAll();
