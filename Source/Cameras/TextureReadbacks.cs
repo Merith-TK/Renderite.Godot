@@ -45,6 +45,7 @@ public static class TextureReadbacks
                 }
                 var texture = RendererManager.Instance.AssetManager.TextureManager.GetRenderTexture(assetId);
                 var size = new Vector2I(texture.Width, texture.Height);
+                var hasAlpha = texture.HasAlpha;
                 var error = device.TextureGetDataAsync(RenderingServer.TextureGetRdTexture(texture.Rid), 0, Callable.From((byte[] data) =>
                 {
                     _ = Task.Run(() =>
@@ -52,7 +53,7 @@ public static class TextureReadbacks
                         var success = false;
                         try
                         {
-                            Write(data, size, format, SharedMemoryAccessor.Instance.AccessData(target));
+                            Write(data, size, hasAlpha, format, SharedMemoryAccessor.Instance.AccessData(target));
                             success = true;
                         }
                         catch (Exception ex)
@@ -72,12 +73,17 @@ public static class TextureReadbacks
         }
     }
 
+    /// <summary>
+    /// Unity's renderer starts at the bottom for formats with floating point, but at the top for all others
+    /// </summary>
     /// <param name="source">Linear RGBA half floats</param>
-    private static void Write(byte[] source, Vector2I size, TextureFormat format, Span<byte> target)
+    private static void Write(byte[] source, Vector2I size, bool hasAlpha, TextureFormat format, Span<byte> target)
     {
         var count = size.X * size.Y * 4;
         if (source.Length < count * 2) throw new ArgumentException($"{source.Length} bytes are too few for {size}");
-        var values = MemoryMarshal.Cast<byte, ushort>(source)[..count];
+        Span<ushort> values = MemoryMarshal.Cast<byte, ushort>(source.AsSpan())[..count];
+        if (!hasAlpha)
+            for (var i = 3; i < count; i += 4) values[i] = 0x3C00; //1
         if (format is TextureFormat.RGBAHalf or TextureFormat.RGBAFloat)
         {
             var row = size.X * 4;
@@ -98,6 +104,6 @@ public static class TextureReadbacks
         var bytes = new byte[count];
         for (var i = 0; i < count; i++)
             bytes[i] = (i & 3) == 3 ? (byte)Math.Round(255f * Math.Clamp((float)BitConverter.UInt16BitsToHalf(values[i]), 0f, 1f)) : table[values[i]];
-        PixelFormats.Write(bytes, size, format, target);
+        PixelFormats.Write(bytes, size, format, target, fromTop: true);
     }
 }

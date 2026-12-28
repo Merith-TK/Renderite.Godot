@@ -252,6 +252,7 @@ public partial class RendererManager : Node
         CameraTasks.Start(submitData.renderTasks, Spaces);
         TextureReadbacks.Start(submitData.readbackTasks);
         BlitToDisplayInstance.UpdateAll();
+        PostProcessing.UpdateMain(HeadOutputManager.Instance.Camera, Spaces.Values);
         FilterBackdrop.Update(Spaces.Values);
         ViewOverrides.Update();
         MeshInstance.RestoreMasks();

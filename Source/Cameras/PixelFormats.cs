@@ -10,10 +10,10 @@ namespace Renderite.Godot.Source.Cameras;
 public static class PixelFormats
 {
     /// <summary>
-    /// Writes a picture in the layout of unity's Texture2D.GetRawTextureData, which starts at the bottom
+    /// Writes a picture in the layout of unity's Texture2D.GetRawTextureData, which starts at the bottom, unless fromTop is set
     /// </summary>
     /// <param name="source">RGBA, 8 bits each, from top to bottom</param>
-    public static unsafe void Write(byte[] source, Vector2I size, TextureFormat format, Span<byte> target)
+    public static unsafe void Write(byte[] source, Vector2I size, TextureFormat format, Span<byte> target, bool fromTop = false)
     {
         int width = size.X, height = size.Y;
         if (source.Length < width * height * 4) throw new ArgumentException($"{source.Length} bytes are too few for {width}x{height}");
@@ -29,7 +29,7 @@ public static class PixelFormats
                     if (format is not TextureFormat.RGB565) image.SrgbToLinear();
                     image.Convert(format.ToGodot());
                     var data = image.GetData();
-                    for (var y = 0; y < height; y++) data.AsSpan(y * width * bytes, width * bytes).CopyTo(target[((height - 1 - y) * width * bytes)..]);
+                    for (var y = 0; y < height; y++) data.AsSpan(y * width * bytes, width * bytes).CopyTo(target[((fromTop ? y : height - 1 - y) * width * bytes)..]);
                     return;
                 }
             default:
@@ -42,7 +42,7 @@ public static class PixelFormats
             Parallel.For(0, height, y =>
             {
                 var row = source.AsSpan(y * width * 4, width * 4);
-                var result = new Span<byte>(output + (long)(height - 1 - y) * width * bytes, width * bytes);
+                var result = new Span<byte>(output + (long)(fromTop ? y : height - 1 - y) * width * bytes, width * bytes);
                 if (format is TextureFormat.RGBA32)
                 {
                     row.CopyTo(result);

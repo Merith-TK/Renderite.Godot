@@ -62,6 +62,12 @@ public class AssetManager
                     Main.Instance.GetTree().Quit(); //todo: do we need to do more than this?
                     return;
                 }
+            case PostProcessingConfig postProcessingConfig:
+                {
+                    PostProcessing.Handle(postProcessingConfig);
+                    PackerMemoryPool.Instance.Return(postProcessingConfig);
+                    break;
+                }
             case QualityConfig qualityConfig:
                 {
                     RenderQuality.Handle(qualityConfig);

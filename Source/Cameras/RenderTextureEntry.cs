@@ -60,6 +60,10 @@ public class RenderTextureEntry : TextureEntry
     private readonly Rid _viewport = RenderingServer.ViewportCreate();
     private readonly List<Attached> _cameras = [];
     private Rid _direct;
+    /// <summary>
+    /// Whether the alpha of its pixels means something. Shaders see 1 otherwise, but the data on the graphics card has others
+    /// </summary>
+    public bool HasAlpha { get; private set; }
     private Rid _canvas;
 
     public RenderTextureEntry()
@@ -133,6 +137,7 @@ public class RenderTextureEntry : TextureEntry
         if (drawing is [{ Target.IsSimple: true } only])
         {
             ClearLayers();
+            HasAlpha = only.Target.Transparent;
             RenderingServer.ViewportSetDisable3D(_viewport, false);
             RenderingServer.ViewportSetClearMode(_viewport, RenderingServer.ViewportClearMode.Always);
             Connect(_viewport, only);
@@ -141,6 +146,7 @@ public class RenderTextureEntry : TextureEntry
             return;
         }
 
+        HasAlpha = true;
         if (!_canvas.IsValid)
         {
             _canvas = RenderingServer.CanvasCreate();

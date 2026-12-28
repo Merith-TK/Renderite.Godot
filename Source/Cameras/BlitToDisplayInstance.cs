@@ -68,7 +68,8 @@ public class BlitToDisplayInstance : SceneInstance
         RenderingServer.MaterialSetParam(_material, "flip_v", _state.flipVertically == texture.Flags.HasFlag(TextureFlags.FlipV));
         RenderingServer.MaterialSetParam(_material, "is_linear", texture is RenderTextureEntry || (texture.Flags & TextureFlags.Profile) is TextureFlags.ProfileLinear);
         RenderingServer.MaterialSetParam(_material, "picture", texture.Rid);
-        var background = _state.backgroundColor.ToGodotColor() with { A = 1f };
+        //unity uses the sRGB value as if it was linear
+        var background = _state.backgroundColor.ToGodotColor().LinearToSrgb() with { A = 1f };
         if (_drawn == (size, textureSize, background)) return;
         _drawn = (size, textureSize, background);
         RenderingServer.CanvasItemClear(_background);
