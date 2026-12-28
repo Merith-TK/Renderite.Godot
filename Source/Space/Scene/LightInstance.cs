@@ -15,7 +15,8 @@ public class LightInstance : AssetSceneInstance
     protected override void BaseOnGlobalTransformChanged(TransformNode obj)
     {
         var transform = obj.GlobalTransform;
-        transform.Basis *= new Basis(new Quaternion(Vector3.Right, Mathf.Pi));
+        //the size of the node doesn't matter in unity, here it would break the shadows
+        transform.Basis = transform.Basis.Orthonormalized() * new Basis(new Quaternion(Vector3.Right, Mathf.Pi));
         RenderingServer.InstanceSetTransform(InstanceRid, transform);
     }
 

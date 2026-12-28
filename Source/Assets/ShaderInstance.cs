@@ -98,6 +98,12 @@ public class ShaderInstance
         public int Users;
     }
     private readonly Dictionary<ShaderVariant, InternalShader> _shaderMap = new();
+    static ShaderInstance() => GlobalLighting.Initialize();
+    /// <summary>
+    /// When a shader was compiled the last time, in milliseconds since the start. While a world loads that goes on for seconds
+    /// </summary>
+    public static ulong LastCompiled { get; private set; }
+
     /// <summary>
     /// Unity source file name followed by the enabled keywords
     /// </summary>
@@ -133,12 +139,24 @@ public class ShaderInstance
             if (BaseShader is null) return [];
             //parsed separately from the variants, which don't differ in uniforms. godot reports source_color vectors as colors
             var shader = new Shader { Code = BaseShader };
-            _colorUniforms = RenderingServer.GetShaderParameterList(shader.GetRid())
+            var parameters = RenderingServer.GetShaderParameterList(shader.GetRid());
+            UsesProbes = parameters.Any(i => i["name"].AsString() == ReflectionProbes.CountParameter);
+            ProbesPerObject = parameters.Any(i => i["name"].AsString() == ReflectionProbes.PerObjectParameter);
+            LastCompiled = Time.GetTicksMsec();
+            _colorUniforms = parameters
                 .Where(i => i["type"].AsInt32() == (int)global::Godot.Variant.Type.Color).Select(i => i["name"].AsStringName()).ToHashSet();
             return _colorUniforms;
         }
     }
     private HashSet<StringName> _colorUniforms;
+    /// <summary>
+    /// Whether it's lit by reflection probes (ResoniteProbes.gdshaderinc). Known after ColorUniforms has been read
+    /// </summary>
+    public bool UsesProbes { get; private set; }
+    /// <summary>
+    /// Whether unity never uses deferred rendering for it, see ReflectionProbes
+    /// </summary>
+    public bool ProbesPerObject { get; private set; }
 
     private const string PassesDirective = "// RENDERITE_PASSES ";
 
@@ -281,6 +299,7 @@ public class ShaderInstance
 
             code.Append(particles > 0 ? _particleShader ??= ParticleShader.Convert(BaseShader) : BaseShader);
             value.Shader.Code = code.ToString();
+            LastCompiled = Time.GetTicksMsec();
         }
         return value;
     }

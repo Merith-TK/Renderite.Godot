@@ -18,7 +18,46 @@ public static class GlobalLighting
     private static Vector3 _ambientColor;
     private static Vector4 _mainLight;
 
-    public static void Apply(RenderSpace space) => Apply(space.AmbientLight, FindMainLight(space));
+    public static void Apply(RenderSpace space)
+    {
+        Apply(space.AmbientLight, FindMainLight(space));
+        ApplyAmbient(space.AmbientLight);
+    }
+
+    private static readonly StringName[] Ambient = ["renderite_ambient_r", "renderite_ambient_g", "renderite_ambient_b"];
+    private static readonly Projection[] _ambient = new Projection[3];
+
+    /// <summary>
+    /// Creates the global uniforms that aren't declared in the project settings. Shaders that use them can't be compiled before
+    /// </summary>
+    public static void Initialize()
+    {
+        foreach (var name in Ambient) RenderingServer.GlobalShaderParameterAdd(name, RenderingServer.GlobalShaderParameterType.Mat4, new Projection(Vector4.Zero, Vector4.Zero, Vector4.Zero, Vector4.Zero));
+    }
+
+    /// <summary>
+    /// The whole ambient light, see ResoniteProbes.gdshaderinc
+    /// </summary>
+    private static void ApplyAmbient(RenderSH2 ambient)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            float Get(RenderVector3 color) => i switch { 0 => color.x, 1 => color.y, _ => color.z };
+            var constant = Get(ambient.sh0) * 0.2820948f;
+            //x is flipped
+            var linear = new Vector3(-Get(ambient.sh3), Get(ambient.sh1), Get(ambient.sh2)) * (0.48860252f * 0.5f);
+            float xy = -Get(ambient.sh4) * (1.0925485f * 0.5f), yz = Get(ambient.sh5) * (1.0925485f * 0.5f), xz = -Get(ambient.sh7) * (1.0925485f * 0.5f);
+            float zz = Get(ambient.sh6) * 0.31539157f, xx = Get(ambient.sh8) * 0.54627424f;
+            var matrix = new Projection(
+                new Vector4(xx, xy, xz, linear.X),
+                new Vector4(xy, -xx, yz, linear.Y),
+                new Vector4(xz, yz, 3f * zz, linear.Z),
+                new Vector4(linear.X, linear.Y, linear.Z, constant - zz));
+            if (matrix == _ambient[i]) continue;
+            _ambient[i] = matrix;
+            RenderingServer.GlobalShaderParameterSet(Ambient[i], matrix);
+        }
+    }
 
     /// <param name="ambient">RenderSpaceUpdate.ambientLight</param>
     /// <param name="mainLight">Direction towards the brightest directional light, zero if there is none</param>
