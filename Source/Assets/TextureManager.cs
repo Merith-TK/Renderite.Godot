@@ -125,9 +125,10 @@ public class TextureManager
         if (_renderTextures.TryRemove(command.assetId, out var entry)) entry.Value.Free();
     }
 
-    public Dictionary<int, TextureEntry> Texture2Ds = new();
-    public Dictionary<int, TextureEntry> Texture3Ds = new();
-    public Dictionary<int, TextureEntry> Cubemaps = new();
+    //uploads and materials use these on different threads
+    public ConcurrentDictionary<int, TextureEntry> Texture2Ds = new();
+    public ConcurrentDictionary<int, TextureEntry> Texture3Ds = new();
+    public ConcurrentDictionary<int, TextureEntry> Cubemaps = new();
 
     /// <summary>
     /// Finds the texture of a material property, whose id also contains the type of the texture
@@ -230,11 +231,7 @@ public class TextureManager
     }
     public void Handle(UnloadTexture2D command)
     {
-        if (Texture2Ds.TryGetValue(command.assetId, out var value))
-        {
-            RenderingServer.FreeRid(value.Rid);
-            Texture2Ds.Remove(command.assetId);
-        }
+        if (Texture2Ds.TryRemove(command.assetId, out var value)) RenderingServer.FreeRid(value.Rid);
     }
 
     public static Rid CreateCubemap(IEnumerable<Image> faces) =>
@@ -254,14 +251,14 @@ public class TextureManager
         RenderingServer.FreeRid(newTexture);
     }
 
-    private static TextureEntry GetOrCreate(Dictionary<int, TextureEntry> entries, int index, Func<TextureEntry> create)
+    private static TextureEntry GetOrCreate(ConcurrentDictionary<int, TextureEntry> entries, int index, Func<TextureEntry> create)
     {
         if (!entries.TryGetValue(index, out var entry)) entries[index] = entry = create();
         return entry;
     }
-    private static void Unload(Dictionary<int, TextureEntry> entries, int index)
+    private static void Unload(ConcurrentDictionary<int, TextureEntry> entries, int index)
     {
-        if (entries.Remove(index, out var entry)) RenderingServer.FreeRid(entry.Rid);
+        if (entries.TryRemove(index, out var entry)) RenderingServer.FreeRid(entry.Rid);
     }
     private static bool SetFormat(TextureEntry entry, int width, int height, int depth, int mipmapCount, TextureFormat format, ColorProfile profile)
     {
