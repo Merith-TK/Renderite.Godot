@@ -202,6 +202,36 @@ public class AssetManager
                     PackerMemoryPool.Instance.Return(unloadTexture3D);
                     break;
                 }
+            case VideoTextureLoad videoTextureLoad:
+                {
+                    TextureManager.Videos.Handle(videoTextureLoad);
+                    PackerMemoryPool.Instance.Return(videoTextureLoad);
+                    break;
+                }
+            case VideoTextureUpdate videoTextureUpdate:
+                {
+                    TextureManager.Videos.Handle(videoTextureUpdate);
+                    PackerMemoryPool.Instance.Return(videoTextureUpdate);
+                    break;
+                }
+            case VideoTextureProperties videoTextureProperties:
+                {
+                    TextureManager.Videos.Handle(videoTextureProperties);
+                    PackerMemoryPool.Instance.Return(videoTextureProperties);
+                    break;
+                }
+            case VideoTextureStartAudioTrack videoTextureStartAudioTrack:
+                {
+                    TextureManager.Videos.Handle(videoTextureStartAudioTrack);
+                    PackerMemoryPool.Instance.Return(videoTextureStartAudioTrack);
+                    break;
+                }
+            case UnloadVideoTexture unloadVideoTexture:
+                {
+                    TextureManager.Videos.Handle(unloadVideoTexture);
+                    PackerMemoryPool.Instance.Return(unloadVideoTexture);
+                    break;
+                }
         }
     }
 }

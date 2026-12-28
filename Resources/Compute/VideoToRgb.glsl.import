@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dr0h6328g1oyd"
+path="res://.godot/imported/VideoToRgb.glsl-338d12b407e1ed4d12c5e0d2e6b02431.res"
+
+[deps]
+
+source_file="res://Resources/Compute/VideoToRgb.glsl"
+dest_files=["res://.godot/imported/VideoToRgb.glsl-338d12b407e1ed4d12c5e0d2e6b02431.res"]
+
+[params]
+

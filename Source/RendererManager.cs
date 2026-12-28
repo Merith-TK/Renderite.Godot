@@ -89,6 +89,7 @@ public partial class RendererManager : Node
             return;
         }
 
+        AssetManager.TextureManager.Videos.ResonitePath = resonitePath;
         var resoniteArgs = args.SkipWhile(arg => arg.ToLower() != "--resoniteargs").Skip(1).ToArray().Join(" ");
         _bootstrapper.LaunchResonite(resonitePath, dotnetExecutable, resoniteArgs);
     }
@@ -115,6 +116,7 @@ public partial class RendererManager : Node
             RenderingServer.ForceSync();
             Thread.Sleep(1);
         }
+        AssetManager.TextureManager.Videos.Stop();
     }
     private volatile bool _closing;
     private int _runningCommands;
@@ -155,6 +157,7 @@ public partial class RendererManager : Node
         _frameStartData.inputs = InputManager.Instance.GetInputState();
         _frameStartData.performance.fps = (float)Performance.GetMonitor(Performance.Monitor.TimeFps);
         //TODO: other performance stats
+        AssetManager.TextureManager.Videos.Process(_frameStartData);
         PrimaryMessagingManager.SendCommand(_frameStartData);
 
         while (_frameData == null)
