@@ -186,6 +186,14 @@ public class ShaderInstance
     /// Whether it changes what's behind it on the screen (unity's GrabPass), see ResoniteFilter.gdshaderinc
     /// </summary>
     public bool IsFilter;
+    /// <summary>
+    /// Whether unity's version has a ShadowCaster pass. Unlit ones usually don't, but godot gives everything a shadow
+    /// </summary>
+    public bool CastsShadows = true;
+    private static readonly HashSet<string> UnlitWithShadow = ["CADShader", "Overlay", "TestShader"];
+    private static readonly HashSet<string> LitWithoutShadow = ["Depth_Shader_PlayerFinder_1", "FogBoxVolume"];
+    public static bool GetCastsShadows(string name, string code) =>
+        UnlitWithShadow.Contains(name) || !LitWithoutShadow.Contains(name) && !System.Text.RegularExpressions.Regex.IsMatch(code, @"render_mode[^;]*\bunshaded\b");
 
     public void Return(ShaderVariant variant)
     {

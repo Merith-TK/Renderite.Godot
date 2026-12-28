@@ -182,6 +182,9 @@ def run_godot(options):
             game.send("look " + movement.replace(",", " "))
             time.sleep(1)
             game.send(f"shot look{i + 1} 1")
+        if options.wait:
+            time.sleep(options.wait)
+            game.send("shot later 1")
         if options.no_dash:
             report["speed"] = game.speed()
             return
@@ -304,6 +307,9 @@ def run_unity(options):
         calm = calm + 1 if last is not None and picture.mean() > 1 and abs(picture - last).mean() < 2 else 0
         last = picture
     window_picture(window).save(os.path.join(folder, "world_00.png"))
+    if options.wait:
+        time.sleep(options.wait)
+        window_picture(window).save(os.path.join(folder, "later_00.png"))
     # Unity ignores key messages, so this has to be a real key press. never sent unless the game is in front
     if not options.no_dash and user32.GetForegroundWindow() != window:
         user32.SetForegroundWindow(window)
@@ -335,6 +341,7 @@ if __name__ == "__main__":
     parser.add_argument("--look", action="append", default=[], metavar="X,Y", help="mouse movement to look around in the world before opening the dash, takes a picture after each, godot only")
     parser.add_argument("--no-dash", action="store_true", help="don't open the dash, only take pictures of the world")
     parser.add_argument("--plugin", help="FrooxEngine plugin to load, for test content")
+    parser.add_argument("--wait", type=float, default=0, help="seconds to wait after the first picture of the world, then takes another one")
     parser.add_argument("--frames", type=int, default=12, help="consecutive pictures for the flicker check")
     parser.add_argument("--timeout", type=int, default=90, help="seconds to wait for loading")
     options = parser.parse_args()

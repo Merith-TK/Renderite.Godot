@@ -244,11 +244,14 @@ public partial class RendererManager : Node
         var overlayTransform = HeadOutputManager.Instance.OverlayTransform;
         foreach (var space in Spaces.Values) space.UpdateOverlayLayers(overlayTransform, !submitData.vrActive);
 
+        RenderQuality.Update(Spaces.Values);
         ReflectionProbes.Update(Spaces.Values);
         ReflectionProbeInstance.FreeUnused();
         ProbeRenderer.Update();
         CameraPortalInstance.UpdateAll(Spaces.Values, HeadOutputManager.Instance.Camera);
         CameraTasks.Start(submitData.renderTasks, Spaces);
+        TextureReadbacks.Start(submitData.readbackTasks);
+        BlitToDisplayInstance.UpdateAll();
         FilterBackdrop.Update(Spaces.Values);
         ViewOverrides.Update();
         MeshInstance.RestoreMasks();

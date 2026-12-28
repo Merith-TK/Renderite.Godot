@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Godot;
+using Renderite.Godot.Source.Cameras;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.SharedMemory;
 using Renderite.Shared;
@@ -60,6 +61,12 @@ public class AssetManager
                 {
                     Main.Instance.GetTree().Quit(); //todo: do we need to do more than this?
                     return;
+                }
+            case QualityConfig qualityConfig:
+                {
+                    RenderQuality.Handle(qualityConfig);
+                    PackerMemoryPool.Instance.Return(qualityConfig);
+                    break;
                 }
             case MeshUploadData meshUploadData:
                 {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Renderite.Godot.Source.Cameras;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Shared;
 using Environment = Godot.Environment;
@@ -11,7 +12,7 @@ namespace Renderite.Godot.Source.Scene;
 /// <summary>
 /// A camera that draws to a render texture. The main camera is in HeadOutputManager
 /// </summary>
-//TODO: several cameras for one texture, viewport rects, shadows, post processing
+//TODO: shadows of directional lights can't be disabled for a camera
 public class CameraInstance : SceneInstance
 {
     //layer mask bits of selective cameras, see TransformNode.LayerMask
@@ -47,10 +48,19 @@ public class CameraInstance : SceneInstance
         UpdateTransform();
         _transparent = state.clearMode is not CameraClearMode.Skybox && !HasOpaqueBackground;
         _texture?.SetFlipU(false);
-        _texture?.Attach(_camera, IsDrawing, _transparent);
+        _texture?.Attach(_camera, IsDrawing, GetTarget());
         UpdateCullMask();
     }
 
+    private CameraTarget GetTarget()
+    {
+        var rect = _state.viewport;
+        //unity's starts at the bottom
+        var visible = new Rect2(rect.x, 1f - rect.y - rect.height, rect.width, rect.height).Intersection(CameraTarget.All);
+        var background = _state.clearMode is CameraClearMode.Color && _transparent ? _state.backgroundColor.ToLinearBackground() : default;
+        return new CameraTarget(_transparent, visible.HasArea() ? visible : CameraTarget.All, _state.depth,
+            _state.clearMode is CameraClearMode.Depth or CameraClearMode.Nothing, background, _state.renderShadows, _state.postprocessing);
+    }
     private bool IsDrawing => _state.enabled && _texture is not null && Base.IsVisibleInTree();
     private uint CullMask => _mask != 0 ? _mask : TransformNode.DefaultMask | (_state.renderPrivateUI ? TransformNode.PrivateMask : 0);
     private void UpdateCullMask() => ViewContexts.Set(_camera, RenderingContext.Camera, CullMask, IsDrawing, _exclusion);
@@ -78,10 +88,11 @@ public class CameraInstance : SceneInstance
             if (TakeMask() is not (not 0 and var mask)) break;
             _backdrops.Add(new FilterBackdrop(mask));
         }
+        var size = _texture?.GetSize(_camera) ?? default;
         for (var i = 0; i < _backdrops.Count; i++)
         {
-            var parent = i + 1 < _backdrops.Count ? _backdrops[i + 1].Viewport : _texture.Viewport;
-            _backdrops[i].Set(filters[i].ToArray(), _mask, parent, _texture.Width, _texture.Height, _transparent, _environment?.GetRid() ?? new Rid());
+            var parent = i + 1 < _backdrops.Count ? _backdrops[i + 1].Viewport : _texture.GetViewport(_camera);
+            _backdrops[i].Set(filters[i].ToArray(), _mask, parent, size.X, size.Y, _transparent, _environment?.GetRid() ?? new Rid());
             SetView(_backdrops[i].Camera);
         }
         return _backdrops;
@@ -98,6 +109,7 @@ public class CameraInstance : SceneInstance
     }
     public static void ReturnMask(uint mask) => _usedMasks &= ~mask;
 
+    private Vector2I TextureSize => new(_texture.Width, _texture.Height);
     private bool HasOpaqueBackground => _state.clearMode is CameraClearMode.Color && _state.backgroundColor.w >= 1f;
     /// <summary>
     /// For cameras without a skybox: nothing in the background, but the light still comes from the sky, like in unity
@@ -113,7 +125,7 @@ public class CameraInstance : SceneInstance
     {
         if (_state.clearMode is CameraClearMode.Skybox)
         {
-            RenderingServer.CameraSetEnvironment(_camera, new Rid());
+            RenderingServer.CameraSetEnvironment(_camera, _state.postprocessing && _texture is not null ? PostProcessing.GetSky(TextureSize) : new Rid());
             return;
         }
         if (_environment is null)
@@ -122,6 +134,8 @@ public class CameraInstance : SceneInstance
         }
         _environment.BackgroundMode = HasOpaqueBackground ? Environment.BGMode.Color : Environment.BGMode.ClearColor;
         _environment.BackgroundColor = _state.backgroundColor.ToGodotColor();
+        _environment.GlowEnabled = false;
+        if (_state.postprocessing && _texture is not null) PostProcessing.SetBloom(_environment, TextureSize);
         RenderingServer.CameraSetEnvironment(_camera, _environment.GetRid());
     }
 

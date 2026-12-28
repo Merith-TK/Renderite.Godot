@@ -68,9 +68,10 @@ public static class CameraTasks
         var mask = TransformNode.DefaultMask | (parameters.renderPrivateUI ? TransformNode.PrivateMask : 0);
         if (only.Length > 0)
         {
-            mask = job.Mask = CameraInstance.TakeMask();
-            foreach (var node in only) node.SetCameraMask(mask, true);
-            foreach (var node in excluded) node.SetCameraMask(mask, false);
+            job.Mask = CameraInstance.TakeMask();
+            if (job.Mask != 0) mask = job.Mask; //otherwise all are used, and it has to show everything
+            foreach (var node in only) node.SetCameraMask(job.Mask, true);
+            foreach (var node in excluded) node.SetCameraMask(job.Mask, false);
         }
         else if (excluded.Length > 0)
         {
@@ -140,7 +141,7 @@ public sealed class TaskPicture
         vec4 get(vec2 uv);
         void fragment() {
             vec4 color = get(UV);
-            if (has_background) color += background * (1.0 - color.a);
+            if (has_background) color = vec4(color.rgb + background.rgb * (1.0 - color.a), max(color.a, background.a));
             COLOR = vec4(to_srgb(color.rgb), color.a);
         }
         """;
@@ -154,7 +155,7 @@ public sealed class TaskPicture
         uniform sampler2D face5 : filter_linear;
         uniform mat3 rotation;
         vec4 get(vec2 uv) {
-            float x = (uv.x - 0.5) * TAU;
+            float x = uv.x * TAU; //unity has the front at the edges
             float y = (0.5 - uv.y) * PI;
             vec3 d = rotation * vec3(sin(x) * cos(y), sin(y), -cos(x) * cos(y));
             vec3 a = abs(d);
@@ -189,6 +190,7 @@ public sealed class TaskPicture
     private readonly Rid[] _viewports;
     private readonly Rid[] _cameras;
     private readonly Environment _environment = CameraInstance.CreateEnvironment();
+    private readonly Vector2I _viewSize;
 
     public TaskPicture(Vector2I size, bool isPanorama)
     {
@@ -214,10 +216,11 @@ public sealed class TaskPicture
         //the size unity uses for the sides of the cube
         var side = isPanorama ? Mathf.NearestPo2((int)Mathf.Sqrt(size.X * size.Y / 6f)) : 0;
         _cameras = Enumerable.Range(0, isPanorama ? 6 : 1).Select(_ => RenderingServer.CameraCreate()).ToArray();
+        _viewSize = isPanorama ? new Vector2I(side, side) : size;
         _viewports = _cameras.Select((camera, i) =>
         {
             var viewport = RenderingServer.ViewportCreate();
-            SetUpViewport(viewport, isPanorama ? new Vector2I(side, side) : size, _output);
+            SetUpViewport(viewport, _viewSize, _output);
             RenderingServer.ViewportSetUseHdr2D(viewport, true); //linear
             RenderingServer.ViewportSetScenario(viewport, Main.Scenario);
             RenderingServer.ViewportAttachCamera(viewport, camera);
@@ -245,6 +248,8 @@ public sealed class TaskPicture
         //unity's cameras look along +Z
         var transform = new Transform3D(new Basis(task.rotation.ToGodot().Normalized()) * new Basis(Vector3.Up, Mathf.Pi), task.position.ToGodot());
         var isSky = parameters.clearMode is CameraClearMode.Skybox;
+        _environment.GlowEnabled = false;
+        if (parameters.postProcessing) PostProcessing.SetBloom(_environment, _viewSize);
         for (var i = 0; i < _cameras.Length; i++)
         {
             var camera = _cameras[i];
@@ -252,14 +257,15 @@ public sealed class TaskPicture
             else if (parameters.projection is CameraProjection.Orthographic) RenderingServer.CameraSetOrthogonal(camera, Mathf.Max(parameters.orthographicSize, 1e-6f) * 2f, near, far);
             else RenderingServer.CameraSetPerspective(camera, Mathf.Clamp(parameters.fov, 1f, 179f), near, far);
             RenderingServer.CameraSetTransform(camera, IsPanorama ? new Transform3D(Faces[i], transform.Origin) : transform);
-            RenderingServer.CameraSetEnvironment(camera, isSky ? new Rid() : _environment.GetRid());
+            RenderingServer.CameraSetEnvironment(camera, !isSky ? _environment.GetRid() : parameters.postProcessing ? PostProcessing.GetSky(_viewSize) : new Rid());
             ViewContexts.Set(camera, RenderingContext.RenderToAsset, mask, true, exclusion);
             RenderingServer.ViewportSetTransparentBackground(_viewports[i], !isSky);
+            RenderingServer.ViewportSetScreenSpaceAA(_viewports[i], parameters.postProcessing ? RenderingServer.ViewportScreenSpaceAA.Smaa : RenderingServer.ViewportScreenSpaceAA.Disabled);
             RenderingServer.ViewportSetUpdateMode(_viewports[i], RenderingServer.ViewportUpdateMode.Once);
         }
         RenderingServer.MaterialSetParam(_material, "has_background", !isSky);
         var color = parameters.clearMode is CameraClearMode.Color ? parameters.clearColor : default;
-        RenderingServer.MaterialSetParam(_material, "background", new Vector4(color.x, color.y, color.z, color.w));
+        RenderingServer.MaterialSetParam(_material, "background", color.ToLinearBackground());
         RenderingServer.MaterialSetParam(_material, "rotation", transform.Basis);
         RenderingServer.ViewportSetUpdateMode(_output, RenderingServer.ViewportUpdateMode.Once);
     }

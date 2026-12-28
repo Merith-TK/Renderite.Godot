@@ -133,8 +133,7 @@ public class CameraPortalInstance : SceneInstance
             _attached = (shadows, transparent);
             _environment ??= transparent ? CameraInstance.CreateEnvironment() : null;
             RenderingServer.CameraSetEnvironment(_camera, transparent ? _environment.GetRid() : new Rid());
-            texture.Attach(_camera, true, transparent);
-            texture.SetShadows(shadows);
+            texture.Attach(_camera, true, new CameraTarget(transparent, CameraTarget.All, Shadows: shadows));
         }
 
         public void Hide(RenderTextureEntry texture)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Godot.NativeInterop;
+using Renderite.Godot.Source.Cameras;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.Scene;
 using Renderite.Godot.Source.SharedMemory;
@@ -57,6 +58,7 @@ public partial class RenderSpace : Node3D
         CameraPortals.CleanupAll();
         CleanupProbes();
         CleanupOverrides();
+        _displays?.CleanupAll();
         Meshes.CleanupAll();
         SkinnedMeshes.CleanupAll();
         Lights.CleanupAll();
@@ -116,6 +118,7 @@ public partial class RenderSpace : Node3D
         if (data.layersUpdate is not null) HandleLayersUpdate(data.layersUpdate);
         HandleProbesUpdate(data);
         HandleOverridesUpdate(data);
+        HandleDisplaysUpdate(data.blitToDisplaysUpdate);
     }
 
     private void HandleTransformUpdate(TransformsUpdate update)
@@ -262,6 +265,7 @@ public partial class RenderSpace : Node3D
             {
                 case RenderingServer.LightType.Directional:
                     {
+                        RenderQuality.ApplyToDirectional(lightRid);
                         break;
                     }
                 case RenderingServer.LightType.Omni:

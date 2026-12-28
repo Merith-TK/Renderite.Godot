@@ -113,6 +113,7 @@ public class MeshInstance : AssetSceneInstance
         if (InstanceRid != NullRid)
         {
             Register();
+            MaterialsCastShadows = Materials.Any(i => i?.Shader is { CastsShadows: true });
             if (SortingOrder != 0)
                 foreach (var mat in Materials)
                     if (mat is not null) mat.IgnorePriority = true;
@@ -147,7 +148,7 @@ public class MeshInstance : AssetSceneInstance
             {
                 _layers[i] = RenderingServer.InstanceCreate();
                 RenderingServer.InstanceSetScenario(_layers[i], Main.Scenario);
-                RenderingServer.InstanceGeometrySetCastShadowsSetting(_layers[i], ShadowCastingInView);
+                RenderingServer.InstanceGeometrySetCastShadowsSetting(_layers[i], ActualShadowCasting);
             }
             _currentBase = NullRid;
             RenderingServer.InstanceSetBase(InstanceRid, NullRid);
@@ -362,22 +363,24 @@ public class MeshInstance : AssetSceneInstance
 
     private uint _contexts = ViewContexts.All;
     /// <param name="contexts">The contexts whose cameras see this</param>
-    /// <param name="castsShadows">Shadows are the same for all cameras, so only one of the original and its copies has one</param>
     /// <param name="viewsChanged">The result of ViewContexts.Update</param>
-    public void SetContexts(uint contexts, bool castsShadows, bool viewsChanged)
+    public void SetContexts(uint contexts, bool viewsChanged)
     {
-        if (_castsShadows != castsShadows)
-        {
-            _castsShadows = castsShadows;
-            UpdateShadowCasting();
-            OnVisibilityChanged();
-        }
         if (_contexts == contexts && !viewsChanged) return;
         _contexts = contexts;
         UpdateLayerMask();
     }
-    private bool _castsShadows = true;
-    protected override bool IsShown => base.IsShown && (_castsShadows || ShadowCasting is not RenderingServer.ShadowCastingSetting.ShadowsOnly);
+    private bool MaterialsCastShadows
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            UpdateShadowCasting();
+        }
+    } = true;
+    protected override bool IsShown => base.IsShown && (MaterialsCastShadows || ShadowCasting is not RenderingServer.ShadowCastingSetting.ShadowsOnly);
 
     protected override Transform3D GlobalTransform => IsCopy ? Base.GetGlobalTransform(CopyContext) : base.GlobalTransform;
     protected override void BaseOnGlobalTransformChanged(TransformNode obj)
@@ -438,14 +441,14 @@ public class MeshInstance : AssetSceneInstance
             if (field == value) return;
             field = value;
             UpdateShadowCasting();
-            if (!_castsShadows) OnVisibilityChanged();
         }
     } = (RenderingServer.ShadowCastingSetting)(-1);
-    private RenderingServer.ShadowCastingSetting ShadowCastingInView => _castsShadows ? ShadowCasting : RenderingServer.ShadowCastingSetting.Off;
+    private RenderingServer.ShadowCastingSetting ActualShadowCasting => MaterialsCastShadows ? ShadowCasting : RenderingServer.ShadowCastingSetting.Off;
     private void UpdateShadowCasting()
     {
-        RenderingServer.InstanceGeometrySetCastShadowsSetting(InstanceRid, ShadowCastingInView);
-        foreach (var layer in _layers) RenderingServer.InstanceGeometrySetCastShadowsSetting(layer, ShadowCastingInView);
+        RenderingServer.InstanceGeometrySetCastShadowsSetting(InstanceRid, ActualShadowCasting);
+        foreach (var layer in _layers) RenderingServer.InstanceGeometrySetCastShadowsSetting(layer, ActualShadowCasting);
+        OnVisibilityChanged();
     }
 
     protected virtual void OnMeshChanged()
