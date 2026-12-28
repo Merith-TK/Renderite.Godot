@@ -264,10 +264,18 @@ void main()
     vec4 row_y = vec4(clip_from_view[0].y, clip_from_view[1].y, clip_from_view[2].y, clip_from_view[3].y);
     vec4 row_w = vec4(clip_from_view[0].w, clip_from_view[1].w, clip_from_view[2].w, clip_from_view[3].w);
     vec2 limit = vec2(1.3, 1.3 * screen_size.x / screen_size.y);
-    vec2 screen = clamp(clip.xy / clip.w, -limit, limit);
+    float divisor = clip.w;
+    // unity uses the formula for perspective with orthographic cameras too, so there splats get smaller with the distance
+    // although their positions are right
+    if (row_w.w != 0.0)
+    {
+        row_w.xyz = vec3(0.0, 0.0, -1.0);
+        divisor = -view.z;
+    }
+    vec2 screen = clamp(clip.xy / divisor, -limit, limit);
     mat3 linear = mat3(view_from_object) * rotation;
-    vec3 dx = ((row_x.xyz - screen.x * row_w.xyz) * linear) * scale * (screen_size.x * 0.5 / clip.w);
-    vec3 dy = ((row_y.xyz - screen.y * row_w.xyz) * linear) * scale * (screen_size.y * 0.5 / clip.w);
+    vec3 dx = ((row_x.xyz - screen.x * row_w.xyz) * linear) * scale * (screen_size.x * 0.5 / divisor);
+    vec3 dy = ((row_y.xyz - screen.y * row_w.xyz) * linear) * scale * (screen_size.y * 0.5 / divisor);
 
     // the covariance on the screen, slightly larger so thin splats don't fall between pixels
     float a = dot(dx, dx) + 0.3;
