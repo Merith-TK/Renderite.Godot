@@ -264,6 +264,7 @@ public class TrailBufferInstance : RenderBufferInstance<TrailData>
             RenderingServer.MeshAddSurfaceFromArrays(_mesh, RenderingServer.PrimitiveType.Triangles, CreateArrays(_capacity), null, null, Format);
             RenderingServer.InstanceSetBase(InstanceRid, _mesh);
         }
+        data.Measure(Base.GlobalTransform.Basis);
         RenderingServer.MeshSurfaceUpdateVertexRegion(_mesh, 0, 0, System.Runtime.InteropServices.MemoryMarshal.AsBytes(data.Vertices.AsSpan()));
         RenderingServer.MeshSurfaceUpdateAttributeRegion(_mesh, 0, 0, System.Runtime.InteropServices.MemoryMarshal.AsBytes(data.Attributes.AsSpan()));
         var grow = RelativeScale(NodeScale) * data.MaxSize;

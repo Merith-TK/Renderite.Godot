@@ -212,7 +212,7 @@ void ParticleMesh(mat4 model, mat4 inverseView, vec3 vertex, vec3 vertexNormal, 
     {
         offset = linear * vertex;
         normal = normalize(vertexNormal * inverse(linear));
-        tangent = normalize(linear * vertexTangent);
+        tangent = normalize(vertexTangent * inverse(linear)); // the same as the normal in unity
         return;
     }
     mat3 rotationU;
@@ -224,7 +224,7 @@ void ParticleMesh(mat4 model, mat4 inverseView, vec3 vertex, vec3 vertexNormal, 
     rotationU = rotationU * roll;
     offset = facing * (scale * (rotationU * (size * vertex * PARTICLE_FLIP)));
     normal = normalize(facing * (rotationU * (vertexNormal * PARTICLE_FLIP / size) / scale));
-    tangent = normalize(facing * (scale * (rotationU * (size * vertexTangent * PARTICLE_FLIP))));
+    tangent = normalize(facing * (rotationU * (vertexTangent * PARTICLE_FLIP / size) / scale));
 }
 
 #endif

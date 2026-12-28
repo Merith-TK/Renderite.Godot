@@ -286,6 +286,7 @@ public class TrailData
         Count = 0;
         Bounds = default;
         MaxSize = 0;
+        _measured = false;
         if (upload.IsEmpty || upload.trailsCount <= 0 || upload.trailPointCount <= 0) return;
 
         var data = SharedMemoryAccessor.Instance.AccessData(upload.buffer);
@@ -369,6 +370,37 @@ public class TrailData
         }
         Bounds = new Aabb(min, max - min);
         Count = point;
+    }
+
+    private bool _measured;
+    /// <summary>
+    /// Unity measures the trails with the scale of the node. This only makes a difference if it isn't uniform
+    /// </summary>
+    public void Measure(Basis basis)
+    {
+        var scale = new Vector3(basis.Column0.Length(), basis.Column1.Length(), basis.Column2.Length());
+        var average = (scale.X + scale.Y + scale.Z) / 3f;
+        var uniform = average <= 0f || (scale / average).IsEqualApprox(Vector3.One);
+        if (uniform && !_measured) return;
+        _measured = !uniform;
+        //the shader multiplies with the average
+        if (uniform) basis = Basis.Identity;
+        else basis = basis.Scaled(Vector3.One / average);
+
+        var length = 0f;
+        for (var i = 0; i < Count; i++)
+        {
+            var attributes = Attributes.AsSpan(i * 2 * AttributeStride, AttributeStride * 2);
+            if (attributes[18] == 0f) length = 0f; //before the first point
+            else length += (basis * (new Vector3(Vertices[i * 6], Vertices[i * 6 + 1], Vertices[i * 6 + 2]) - new Vector3(attributes[7], attributes[8], attributes[9]))).Length();
+            attributes[10] = attributes[AttributeStride + 10] = length;
+        }
+        for (var i = Count - 1; i >= 0; i--)
+        {
+            var attributes = Attributes.AsSpan(i * 2 * AttributeStride, AttributeStride * 2);
+            if (i == Count - 1 || Attributes[(i + 1) * 2 * AttributeStride + 18] == 0f) length = attributes[10];
+            attributes[14] = attributes[AttributeStride + 14] = length;
+        }
     }
     private static void Write(Span<float> target, Vector3 value)
     {
