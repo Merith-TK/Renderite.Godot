@@ -267,7 +267,7 @@ public partial class RendererManager : Node
         if (activeRenderSpace is not null)
         {
             if (activeOverlayRenderSpace is not null)
-                activeOverlayRenderSpace.UpdateOverlayPositioning(activeRenderSpace.RootTransform);
+                activeOverlayRenderSpace.UpdateOverlayPositioning(HeadOutputManager.Instance.GetRootTransform(activeRenderSpace, submitData.vrActive));
             HeadOutputManager.Instance.Handle(submitData, activeRenderSpace);
             SkyboxManager.Apply(activeRenderSpace.SkyboxMaterialId);
             GlobalLighting.Apply(activeRenderSpace);
@@ -285,7 +285,10 @@ public partial class RendererManager : Node
         DeformedMesh.UpdateAll();
 
         if (submitData.outputState is not null)
+        {
+            HeadOutputManager.Instance.Handle(submitData.outputState, (float)GetProcessDeltaTime());
             InputManager.Instance.Handle(submitData.outputState);
+        }
     }
 
     private void HandleRenderCommand(RendererCommand command, int size)
@@ -316,11 +319,16 @@ public partial class RendererManager : Node
 
             // Send some fake data for now
             SharedMemory = new SharedMemoryAccessor(_initData.sharedMemoryPrefix);
+            //"-Screen" as an argument of Resonite, unity doesn't use the headset then either
+            var useXR = HeadOutputManager.Instance.IsXR && _initData.outputDevice is not (HeadOutputDevice.Screen or HeadOutputDevice.Screen360);
+            if (!useXR) HeadOutputManager.Instance.DisableXR();
+            if (!useXR && _initData.outputDevice is HeadOutputDevice.SteamVR or HeadOutputDevice.WindowsMR or HeadOutputDevice.Oculus)
+                GD.PushWarning("VR: the host asks for a headset, but there's none. Starting on the desktop");
             RendererInitResult rendererInitResult = new RendererInitResult
             {
                 rendererIdentifier = "Renderite.Godot",
                 actualOutputDevice =
-                    HeadOutputManager.Instance.IsXR
+                    useXR
                         ? HeadOutputDevice.SteamVR
                         : HeadOutputDevice.Screen, // This is a lie, no SteamVR to be found here
                 stereoRenderingMode = "MultiPass",
