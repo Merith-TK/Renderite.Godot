@@ -287,6 +287,13 @@ def run_godot(options):
             game.send(f"draws click{i + 1}")
             report[f"flickerAfterClick{i + 1}"] = flicker(folder, f"click{i + 1}", options.frames)
             report[f"speedAfterClick{i + 1}"] = game.speed()
+        for i in range(options.reopen):
+            game.send("key Escape")
+            time.sleep(2)
+            game.send(f"shot closed{i + 1} 2")
+            game.send("key Escape")
+            time.sleep(3)
+            game.send(f"shot reopened{i + 1} 1")
     finally:
         report["closedNormally"] = game.close()
         report["exitCode"] = f"{game.process.returncode & 0xFFFFFFFF:#x}"  # 0xc0000005 is a crash, also if it was at the very end
@@ -426,6 +433,7 @@ if __name__ == "__main__":
     parser.add_argument("--click", action="append", default=[], metavar="X,Y", help="position in the 1600x900 window, godot only")
     parser.add_argument("--key", action="append", default=[], metavar="KEYS", help="keys to press after loading, such as Ctrl+Tab to switch to the next loaded world, godot only")
     parser.add_argument("--look", action="append", default=[], metavar="X,Y", help="mouse movement to look around in the world before opening the dash, takes a picture after each, godot only")
+    parser.add_argument("--reopen", type=int, default=0, metavar="N", help="closes and opens the dash again so often at the end, with a picture after each, godot only")
     parser.add_argument("--no-dash", action="store_true", help="don't open the dash, only take pictures of the world")
     parser.add_argument("--later", type=lambda t: [float(i) for i in t.split(",")], default=[], metavar="S,S", help="takes more pictures of the world, with these pauses in seconds in between")
     parser.add_argument("--plugin", help="FrooxEngine plugin to load, for test content")
