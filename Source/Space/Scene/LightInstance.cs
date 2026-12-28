@@ -42,28 +42,47 @@ public class LightInstance : AssetSceneInstance
     };
     public static void SetColor(Rid light, RenderingServer.LightType type, Color color, float intensity, float range, float spotAngle)
     {
-        //TODO: check for accuracy, some light settings don't exist in godot
-        RenderingServer.LightSetColor(light, color);
-        RenderingServer.LightSetParam(light, RenderingServer.LightParam.Energy, intensity);
+        //unity converts the color multiplied by the intensity to linear, so an intensity of 2 is 4.6 times as bright
+        var linear = new Vector3(ToLinear(color.R * intensity), ToLinear(color.G * intensity), ToLinear(color.B * intensity));
+        var energy = Mathf.Max(Mathf.Max(Mathf.Abs(linear.X), Mathf.Abs(linear.Y)), Mathf.Abs(linear.Z));
+        if (energy > 0f) linear /= energy;
+        if (intensity < 0f) (linear, energy) = (-linear, -energy); //these take light away
+        RenderingServer.LightSetColor(light, new Color(linear.X, linear.Y, linear.Z).LinearToSrgb());
+        //unity's lights get darker with 1 / (1 + 25 * (distance / range)^2). godot only has distance^-attenuation * (1 - (distance / range)^4)^2,
+        //this is close to it from about 15% of the range on, and brighter than unity before that
+        const float attenuation = 0.925f;
+        if (type is not RenderingServer.LightType.Directional) energy *= 0.1f * Mathf.Pow(Mathf.Max(range, 0f), attenuation);
+        RenderingServer.LightSetParam(light, RenderingServer.LightParam.Energy, energy);
         RenderingServer.LightSetParam(light, RenderingServer.LightParam.Range, range);
-        //constants copied from here https://github.com/V-Sekai/unidot_importer/blob/main/object_adapter.gd#L5869
+        RenderingServer.LightSetParam(light, RenderingServer.LightParam.Attenuation, attenuation);
         //TODO: light cookies, how do they work for lights other than spot?
-        switch (type)
+        if (type is not RenderingServer.LightType.Spot) return;
+        //fitted to unity's default cookie, which gets darker from 65% of the radius on
+        var angle = Mathf.Min(spotAngle * 0.5f, 89f);
+        RenderingServer.LightSetParam(light, RenderingServer.LightParam.SpotAttenuation, Mathf.Cos(Mathf.DegToRad(angle)) / 2.4f);
+        RenderingServer.LightSetParam(light, RenderingServer.LightParam.SpotAngle, angle * 0.985f);
+    }
+    private static float ToLinear(float value)
+    {
+        var absolute = Mathf.Abs(value);
+        absolute = absolute switch
         {
-            case RenderingServer.LightType.Omni:
-                RenderingServer.LightSetParam(light, RenderingServer.LightParam.Attenuation, 1f);
-                break;
-            case RenderingServer.LightType.Spot:
-                RenderingServer.LightSetParam(light, RenderingServer.LightParam.Attenuation, 0.5f);
-                RenderingServer.LightSetParam(light, RenderingServer.LightParam.SpotAttenuation, 0.333333333f);
-                RenderingServer.LightSetParam(light, RenderingServer.LightParam.SpotAngle, spotAngle * 0.5f);
-                break;
-        }
+            <= 0.04045f => absolute / 12.92f,
+            < 1f => Mathf.Pow((absolute + 0.055f) / 1.055f, 2.4f),
+            _ => Mathf.Pow(absolute, 2.2f), //what unity does above 1
+        };
+        return value < 0f ? -absolute : absolute;
     }
     public static void SetShadow(Rid light, ShadowType shadow, float bias, float normalBias)
     {
         RenderingServer.LightSetParam(light, RenderingServer.LightParam.ShadowBias, bias);
         RenderingServer.LightSetParam(light, RenderingServer.LightParam.ShadowNormalBias, normalBias);
         RenderingServer.LightSetShadow(light, shadow != ShadowType.None); //hard and soft aren't distinguished between here
+    }
+
+    public override void Cleanup()
+    {
+        base.Cleanup();
+        if (LightRid != new Rid()) RenderingServer.FreeRid(LightRid);
     }
 }

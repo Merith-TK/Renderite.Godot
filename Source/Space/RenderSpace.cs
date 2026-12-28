@@ -163,7 +163,7 @@ public partial class RenderSpace : Node3D
             {
                 if (poseUpdate.transformId < 0) break;
                 var node = Nodes[poseUpdate.transformId];
-                node.Transform = poseUpdate.pose.ToGodot();
+                node.SetPose(poseUpdate.pose);
             }
         }
     }

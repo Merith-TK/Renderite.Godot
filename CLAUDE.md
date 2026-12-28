@@ -27,6 +27,9 @@ An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the
 - **Bounds**: `RenderBoundingBox.extents` is half of the size. Skinned meshes get theirs from the host, relative to the root bone.
 - **Texture wrapping**: godot's samplers can't change their wrap mode, so each texture has a repeating and a clamping one (`ResoniteTextureHelpers.gdshaderinc`). `SampleTexture` only works in `fragment()`, use `SampleTextureLod` in `vertex()`.
 - **Property blocks**: Unity's per renderer material overrides, UI images get their texture this way. Godot has no equivalent for textures, so `MaterialInstance.Acquire` keeps a copy of the material per `PropertyBlock`.
+- **Particles**: the host simulates, `RenderBufferManager` converts its buffers on the messaging thread and must answer each one exactly once (`*Consumed`), otherwise the host stops sending that buffer. `RenderBufferInstance` draws them: a multimesh for billboards and meshes, a strip for trails. Turning towards the camera happens in the shader (`ResoniteParticles*.gdshaderinc`), so it's right for every camera; `ParticleShader` inserts that into `vertex()` of any ported shader, as `ShaderVariant.Particle*`. The formulas are measured in unity, compare with `tools/particles.py` after changes.
+- **Lights**: `LightInstance.SetColor` converts unity's brightness and falloff to godot's parameters, also for the lights of particle systems (`LightsBufferInstance`).
+- **Mirrored nodes**: a matrix doesn't tell which axes are negative, `TransformNode.SignedScale` does.
 - **Coordinates**: Unity is left-handed, so X is flipped. In `TransformHelpers`, `ToGodot`/`ToRenderite` convert; the `*Literal` versions don't (use them for scale).
 
 ## Building

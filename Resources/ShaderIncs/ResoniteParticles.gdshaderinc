@@ -131,7 +131,7 @@ void ParticleBillboard(mat4 model, mat4 inverseView, mat4 projection, vec2 corne
     vec3 forward = -normalize(inverseView[2].xyz);
     bool orthogonal = projection[3][3] > 0.5;
     float viewWidth = 2.0 / projection[0][0] * (orthogonal ? 1.0 : max(dot(toParticle, forward), 0.0));
-    float largest = max(size.x, size.y) * max(scale.x, max(scale.y, scale.z));
+    float largest = max(size.x, size.y) * max(abs(scale.x), max(abs(scale.y), abs(scale.z)));
     float limited = max(min(largest, renderite_particle.z * viewWidth), renderite_particle.y * viewWidth);
     float limit = largest > 0.0 ? limited / largest : 1.0;
 
@@ -145,11 +145,12 @@ void ParticleBillboard(mat4 model, mat4 inverseView, mat4 projection, vec2 corne
         mat3 camera = ParticleFacing(center, inverseView, false, roll);
         vec3 direction = inverse(ParticleNodeInverse()) * (rotationU[2] * PARTICLE_FLIP);
         direction = dot(direction, direction) > 0.0 ? normalize(direction) : direction;
+        if (scale.x < 0.0) direction = -direction;
         vec3 s = direction * camera;
         vec3 p = toParticle * camera;
         vec2 side = s.xy * p.z - p.xy * s.z;
         side = dot(side, side) > 0.0 ? normalize(side) : side;
-        across = -direction * size.y * scale.x;
+        across = -direction * size.y * abs(scale.x);
         along = scale * (camera * vec3(side.y, -side.x, 0.0)) * size.x * limit;
         start = across * 0.5;
     }
@@ -212,7 +213,7 @@ void ParticleMesh(mat4 model, mat4 inverseView, vec3 vertex, vec3 vertexNormal, 
     {
         offset = linear * vertex;
         normal = normalize(vertexNormal * inverse(linear));
-        tangent = normalize(linear * vertexTangent);
+        tangent = normalize(vertexTangent * inverse(linear)); // the same as the normal in unity
         return;
     }
     mat3 rotationU;
@@ -224,7 +225,7 @@ void ParticleMesh(mat4 model, mat4 inverseView, vec3 vertex, vec3 vertexNormal, 
     rotationU = rotationU * roll;
     offset = facing * (scale * (rotationU * (size * vertex * PARTICLE_FLIP)));
     normal = normalize(facing * (rotationU * (vertexNormal * PARTICLE_FLIP / size) / scale));
-    tangent = normalize(facing * (scale * (rotationU * (size * vertexTangent * PARTICLE_FLIP))));
+    tangent = normalize(facing * (rotationU * (vertexTangent * PARTICLE_FLIP / size) / scale));
 }
 
 #endif

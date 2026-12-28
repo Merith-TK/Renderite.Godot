@@ -40,8 +40,9 @@
     VERTEX = particleInverse * particleOffset;
 #endif
     NORMAL = normalize(particleNormals * particleNormal);
-    TANGENT = normalize(particleNormals * particleTangent);
-    BINORMAL = normalize(particleNormals * (cross(particleNormal, particleTangent) * particleSign));
+    // godot transforms these with the regular matrix. it also normalizes both, unity doesn't normalize the binormal
+    TANGENT = normalize(particleInverse * particleTangent);
+    BINORMAL = normalize(particleInverse * (cross(particleNormal, particleTangent) * particleSign));
 }
 #if RENDERITE_PARTICLES != 2
     // not what these are used for in other meshes
