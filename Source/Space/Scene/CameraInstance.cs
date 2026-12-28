@@ -22,6 +22,8 @@ public class CameraInstance : SceneInstance
     private RenderTextureEntry _texture;
     private CameraState _state;
     private uint _mask;
+    private bool _transparent;
+    private readonly List<FilterBackdrop> _backdrops = [];
     private TransformNode[] _selective = [];
     private TransformNode[] _excluded = [];
     private Environment _environment;
@@ -43,7 +45,47 @@ public class CameraInstance : SceneInstance
         UpdateBackground();
         InstanceValid = true;
         UpdateTransform();
-        _texture?.Attach(_camera, state.enabled, state.clearMode is not CameraClearMode.Skybox && !HasOpaqueBackground);
+        _transparent = state.clearMode is not CameraClearMode.Skybox && !HasOpaqueBackground;
+        _texture?.Attach(_camera, state.enabled, _transparent);
+    }
+
+    /// <summary>
+    /// Makes a backdrop for each filter this camera sees (see FilterBackdrop)
+    /// </summary>
+    public IReadOnlyList<FilterBackdrop> UpdateBackdrops()
+    {
+        //only cameras with their own bit, and more filters behind each other are rare
+        const int limit = 4;
+        var filters = _mask == 0 || !_state.enabled || _texture is null
+            ? []
+            : MeshInstance.Filters.Where(i => (i.Base.LayerMask & _mask) != 0 && i.InstanceValid && i.Base.IsVisibleInTree())
+                .GroupBy(i => i.SortingOrder).OrderBy(i => i.Key).Take(limit).ToArray();
+        while (_backdrops.Count > filters.Length)
+        {
+            var last = _backdrops[^1];
+            _backdrops.RemoveAt(_backdrops.Count - 1);
+            _usedMasks &= ~last.Mask;
+            last.Free();
+        }
+        while (_backdrops.Count < filters.Length)
+        {
+            if (TakeMask() is not (not 0 and var mask)) break;
+            _backdrops.Add(new FilterBackdrop(mask));
+        }
+        for (var i = 0; i < _backdrops.Count; i++)
+        {
+            var parent = i + 1 < _backdrops.Count ? _backdrops[i + 1].Viewport : _texture.Viewport;
+            _backdrops[i].Set(filters[i].ToArray(), _mask, parent, _texture.Width, _texture.Height, _transparent, _environment?.GetRid() ?? new Rid());
+            SetView(_backdrops[i].Camera);
+        }
+        return _backdrops;
+    }
+    private static uint TakeMask()
+    {
+        var free = SelectiveMasks & ~_usedMasks;
+        var mask = free & (~free + 1); //lowest bit
+        _usedMasks |= mask;
+        return mask;
     }
 
     private bool HasOpaqueBackground => _state.clearMode is CameraClearMode.Color && _state.backgroundColor.w >= 1f;
@@ -77,9 +119,7 @@ public class CameraInstance : SceneInstance
         if (selective.Length == 0) FreeMask();
         else if (_mask == 0)
         {
-            var free = SelectiveMasks & ~_usedMasks;
-            _mask = free & (~free + 1); //lowest bit
-            _usedMasks |= _mask;
+            _mask = TakeMask();
             if (_mask == 0) GD.PushWarning("Too many cameras that only draw some objects, this one draws everything");
         }
         if (_mask == 0) return;
@@ -92,7 +132,8 @@ public class CameraInstance : SceneInstance
         _mask = 0;
     }
 
-    protected override void UpdateTransform()
+    protected override void UpdateTransform() => SetView(_camera);
+    private void SetView(Rid camera)
     {
         var transform = Base.GlobalTransform;
         var scale = _state.useTransformScale ? transform.Basis.Scale.Abs().Dot(Vector3.One) / 3f : 1f;
@@ -101,12 +142,12 @@ public class CameraInstance : SceneInstance
         var far = Mathf.Clamp(_state.farClip * scale, near + 1e-4f, 1e6f);
         //TODO: panoramic
         if (_state.projection is CameraProjection.Orthographic)
-            RenderingServer.CameraSetOrthogonal(_camera, Mathf.Clamp(_state.orthographicSize * scale, 1e-6f, 1e6f) * 2f, near, far);
-        else RenderingServer.CameraSetPerspective(_camera, Mathf.Clamp(_state.fieldOfView, 1f, 179f), near, far);
+            RenderingServer.CameraSetOrthogonal(camera, Mathf.Clamp(_state.orthographicSize * scale, 1e-6f, 1e6f) * 2f, near, far);
+        else RenderingServer.CameraSetPerspective(camera, Mathf.Clamp(_state.fieldOfView, 1f, 179f), near, far);
 
         //unity's cameras look along +Z
         if (transform.Basis.Determinant() == 0) return;
-        RenderingServer.CameraSetTransform(_camera, transform.Orthonormalized() * new Transform3D(new Basis(Vector3.Up, Mathf.Pi), Vector3.Zero));
+        RenderingServer.CameraSetTransform(camera, transform.Orthonormalized() * new Transform3D(new Basis(Vector3.Up, Mathf.Pi), Vector3.Zero));
     }
 
     //it has nothing to show or hide itself
@@ -117,6 +158,7 @@ public class CameraInstance : SceneInstance
         _texture?.Detach(_camera);
         _texture = null;
         SetSelective([], []);
+        UpdateBackdrops();
         base.Cleanup();
         RenderingServer.FreeRid(_camera);
         _environment = null;

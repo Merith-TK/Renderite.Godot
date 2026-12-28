@@ -67,6 +67,7 @@ public class TextureEntry
 public class RenderTextureEntry : TextureEntry
 {
     private readonly Rid _viewport = RenderingServer.ViewportCreate();
+    public Rid Viewport => _viewport;
     private Rid _camera;
 
     public RenderTextureEntry()

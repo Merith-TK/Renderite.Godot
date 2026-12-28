@@ -228,6 +228,9 @@ public partial class RendererManager : Node
         var overlayTransform = HeadOutputManager.Instance.OverlayTransform;
         foreach (var space in Spaces.Values) space.UpdateOverlayLayers(overlayTransform, !submitData.vrActive);
 
+        FilterBackdrop.Update(Spaces.Values);
+        MeshInstance.RestoreMasks();
+
         if (submitData.outputState is not null)
             InputManager.Instance.Handle(submitData.outputState);
     }
