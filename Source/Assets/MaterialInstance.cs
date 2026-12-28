@@ -381,6 +381,7 @@ public class MaterialInstance
             SetShaderRid(field?.GetShader(Variant) ?? new Rid());
             old?.Return(Variant); //after the materials stopped using it
             UpdateInvisibleShader();
+            UpdateParticleShaders();
             //the new shader can declare different properties as colors
             _ = field?.ColorUniforms;
             lock (_lock)
@@ -448,6 +449,7 @@ public class MaterialInstance
         SetShaderRid(Shader.GetShader(Variant));
         Shader.Return(oldVariant);
         UpdateInvisibleShader();
+        UpdateParticleShaders();
     }
 
     /// <summary>
@@ -474,6 +476,29 @@ public class MaterialInstance
     private Rid _invisibleShaderRid;
 
     /// <summary>
+    /// The shaders of copies for particles (see AcquireParticles), by one of ShaderVariant.Particle*
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ShaderVariant, (ShaderInstance shader, ShaderVariant variant, Rid rid)> _particleShaders = new();
+    private void UpdateParticleShaders()
+    {
+        lock (_particleShaders)
+            foreach (var kind in _particleShaders.Keys.ToArray()) UpdateParticleShader(kind);
+    }
+    private void UpdateParticleShader(ShaderVariant kind)
+    {
+        var (shader, variant) = (Shader, Variant | kind);
+        var old = _particleShaders.GetValueOrDefault(kind);
+        if (shader == old.shader && (shader is null || variant == old.variant)) return;
+        var rid = shader?.GetShader(variant) ?? new Rid();
+        lock (_lock)
+        {
+            _particleShaders[kind] = (shader, variant, rid);
+            foreach (var material in _copies.Where(i => i.Particles == kind).SelectMany(i => i.Passes)) RenderingServer.MaterialSetShader(material, rid);
+        }
+        old.shader?.Return(old.variant);
+    }
+
+    /// <summary>
     /// The godot materials for one property block (or none): one per pass of multi pass shaders (ShaderInstance.PassValues),
     /// chained with next_pass
     /// </summary>
@@ -481,6 +506,10 @@ public class MaterialInstance
     {
         public PropertyBlock Block;
         public bool Invisible;
+        /// <summary>
+        /// One of ShaderVariant.Particle*, or 0
+        /// </summary>
+        public ShaderVariant Particles;
         public Rid[] Passes;
         public int Users;
     }
@@ -505,13 +534,30 @@ public class MaterialInstance
     public Rid Acquire(PropertyBlock block, bool invisible = false)
     {
         if (block is null && !invisible) return MaterialRid;
+        return AcquireCopy(block, invisible, 0);
+    }
+    /// <summary>
+    /// The material for particles, which have a shader of their own. Every call needs a call to ReleaseParticles later. Main thread only
+    /// </summary>
+    /// <param name="kind">One of ShaderVariant.Particle*</param>
+    public Rid AcquireParticles(ShaderVariant kind)
+    {
+        lock (_particleShaders)
+        {
+            _particleShaders.TryAdd(kind, default);
+            UpdateParticleShader(kind);
+        }
+        return AcquireCopy(null, false, kind);
+    }
+    private Rid AcquireCopy(PropertyBlock block, bool invisible, ShaderVariant particles)
+    {
         _ = Shader?.ColorUniforms;
         lock (_lock)
         {
-            var copy = _copies.Find(i => i.Block == block && i.Invisible == invisible);
+            var copy = _copies.Find(i => i.Block == block && i.Invisible == invisible && i.Particles == particles);
             if (copy is null)
             {
-                copy = new Copy { Block = block, Invisible = invisible, Passes = [RenderingServer.MaterialCreate()] };
+                copy = new Copy { Block = block, Invisible = invisible, Particles = particles, Passes = [RenderingServer.MaterialCreate()] };
                 if (block is not null) block.Changed += OnBlockChanged;
                 _copies.Add(copy);
                 RenderingServer.MaterialSetShader(copy.Passes[0], ShaderOf(copy));
@@ -526,13 +572,24 @@ public class MaterialInstance
     public void Release(PropertyBlock block, bool invisible = false)
     {
         if (block is null && !invisible) return;
+        ReleaseCopy(block, invisible, 0);
+    }
+    public void ReleaseParticles(ShaderVariant kind)
+    {
+        if (!ReleaseCopy(null, false, kind)) return;
+        lock (_particleShaders)
+            if (_particleShaders.TryRemove(kind, out var old)) old.shader?.Return(old.variant);
+    }
+    private bool ReleaseCopy(PropertyBlock block, bool invisible, ShaderVariant particles)
+    {
         lock (_lock)
         {
-            var copy = _copies.Find(i => i.Block == block && i.Invisible == invisible);
-            if (copy is null || --copy.Users > 0) return;
+            var copy = _copies.Find(i => i.Block == block && i.Invisible == invisible && i.Particles == particles);
+            if (copy is null || --copy.Users > 0) return false;
             _copies.Remove(copy);
             if (block is not null) block.Changed -= OnBlockChanged;
             foreach (var material in copy.Passes) RenderingServer.FreeRid(material);
+            return true;
         }
     }
     private void OnBlockChanged(PropertyBlock block, StringName name, Variant value)
@@ -544,7 +601,7 @@ public class MaterialInstance
             foreach (var material in _copies.Where(i => i.Block == block).SelectMany(i => i.Passes)) RenderingServer.MaterialSetParam(material, name, converted);
         }
     }
-    private Rid ShaderOf(Copy copy) => copy.Invisible ? _invisibleShaderRid : _shaderRid;
+    private Rid ShaderOf(Copy copy) => copy.Particles != 0 ? _particleShaders.GetValueOrDefault(copy.Particles).rid : copy.Invisible ? _invisibleShaderRid : _shaderRid;
 
     private void ApplyParams(Copy copy, Rid material)
     {
@@ -558,7 +615,7 @@ public class MaterialInstance
         lock (_lock)
         {
             _shaderRid = shader;
-            foreach (var material in _copies.Where(i => !i.Invisible).SelectMany(i => i.Passes)) RenderingServer.MaterialSetShader(material, shader);
+            foreach (var material in _copies.Where(i => !i.Invisible && i.Particles == 0).SelectMany(i => i.Passes)) RenderingServer.MaterialSetShader(material, shader);
         }
     }
 

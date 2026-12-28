@@ -25,14 +25,24 @@ float _SceneLinearDepth(float depthSample, vec2 screenUv, mat4 invProjectionMatr
 }
 
 // unity's vertex attributes that godot doesn't have, usable in vertex() only (see MeshAsset's custom channel layout)
+// particles and trails don't have them, trails use the custom data for something else (ResoniteParticles)
+#ifdef RENDERITE_PARTICLES_ONLY_UV
+#define UnityUV2 vec2(0.0)
+#define UnityUV3 vec2(0.0)
+#else
 #define UnityUV2 CUSTOM0.xy
 #define UnityUV3 CUSTOM1.xy
+#endif
 // unity's normal and tangent as raw data, in unity space (text keeps dilate/outline in the normal, billboards their
 // size/rotation, UI_CircleSegment its border color in the tangent). godot stores normals and tangents octahedral
 // compressed (normalized, tangents keep only a sign), so MeshAsset keeps uncompressed copies in CUSTOM2 (tangent) and
 // CUSTOM3.xyz (normal) for meshes that need them, with CUSTOM3.w saying which are there (1 = normal, 2 = tangent).
 // otherwise the compressed ones are exact, so they're used instead
+#ifdef RENDERITE_PARTICLES_ONLY_UV
+#define _UnityRawFlags 0
+#else
 #define _UnityRawFlags int(CUSTOM3.w + 0.5)
+#endif
 #define UnityRawNormal ((_UnityRawFlags & 1) != 0 ? CUSTOM3.xyz : NORMAL * vec3(-1.0, 1.0, 1.0))
 #define UnityRawTangent ((_UnityRawFlags & 2) != 0 ? CUSTOM2 : vec4(TANGENT * vec3(-1.0, 1.0, 1.0), -sign(dot(BINORMAL, cross(NORMAL, TANGENT)))))
 
