@@ -41,6 +41,7 @@ public partial class RenderSpace : Node3D
         Lights = new SceneInstanceList<LightInstance>(this);
         Layers = new SceneInstanceList<LayerInstance>(this);
         Cameras = new SceneInstanceList<CameraInstance>(this);
+        InitializeRenderBuffers();
     }
 
     /// <summary>
@@ -53,6 +54,7 @@ public partial class RenderSpace : Node3D
         SkinnedMeshes.CleanupAll();
         Lights.CleanupAll();
         Layers.CleanupAll();
+        CleanupRenderBuffers();
     }
 
     public void UpdateOverlayPositioning(Transform3D referenceTransform)
@@ -98,6 +100,7 @@ public partial class RenderSpace : Node3D
         if (data.lightsUpdate is not null) HandleLightsUpdate(data.lightsUpdate);
         if (data.camerasUpdate is not null) HandleCamerasUpdate(data.camerasUpdate);
         if (data.layersUpdate is not null) HandleLayersUpdate(data.layersUpdate);
+        HandleRenderBuffersUpdate(data);
         if (data.reflectionProbeSH2Taks is not null)
         {
             if (!data.reflectionProbeSH2Taks.tasks.IsEmpty)
@@ -216,60 +219,10 @@ public partial class RenderSpace : Node3D
         {
             if (state.renderableIndex < 0) break;
             var light = Lights[state.renderableIndex];
-            var type = state.type.ToGodot();
-            if (light.Type != type)
-            {
-                light.InstanceValid = false;
-                light.Type = type;
-                var newRid = type switch
-                {
-                    RenderingServer.LightType.Directional => RenderingServer.DirectionalLightCreate(),
-                    RenderingServer.LightType.Spot => RenderingServer.SpotLightCreate(),
-                    _ => RenderingServer.OmniLightCreate(),
-                };
-                RenderingServer.InstanceSetBase(light.InstanceRid, newRid);
-                if (light.LightRid != new Rid()) RenderingServer.FreeRid(light.LightRid);
-                light.LightRid = newRid;
-                light.InstanceValid = true;
-            }
+            light.SetType(state.type.ToGodot());
             light.Brightness = state.color.ToGodotColor().Luminance * state.intensity;
-            var lightRid = light.LightRid;
-            //TODO: check for accuracy, some light settings don't exist in godot
-            RenderingServer.LightSetColor(lightRid, state.color.ToGodotColor());
-            RenderingServer.LightSetParam(lightRid, RenderingServer.LightParam.Energy, state.intensity);
-            RenderingServer.LightSetParam(lightRid, RenderingServer.LightParam.Range, state.range);
-            RenderingServer.LightSetParam(lightRid, RenderingServer.LightParam.ShadowBias, state.shadowBias);
-            RenderingServer.LightSetParam(lightRid, RenderingServer.LightParam.ShadowNormalBias, state.shadowNormalBias);
-            RenderingServer.LightSetShadow(lightRid, state.shadowType != ShadowType.None); //hard and soft aren't distinguished between here
-            //constants copied from here https://github.com/V-Sekai/unidot_importer/blob/main/object_adapter.gd#L5869
-            //TODO: light cookies for lights other than spot, how do they work?
-            switch (type)
-            {
-                case RenderingServer.LightType.Directional:
-                    {
-                        break;
-                    }
-                case RenderingServer.LightType.Omni:
-                    {
-                        RenderingServer.LightSetParam(lightRid, RenderingServer.LightParam.Attenuation, 1f);
-                        break;
-                    }
-                case RenderingServer.LightType.Spot:
-                    {
-                        //TODO
-                        /*
-                        if (light.AssetIndex != state.cookieTextureAssetId)
-                        {
-                            light.AssetIndex = state.cookieTextureAssetId;
-                            RenderingServer.LightSetProjector(lightRid, cookieRid);
-                        }
-                        */
-                        RenderingServer.LightSetParam(lightRid, RenderingServer.LightParam.Attenuation, 0.5f);
-                        RenderingServer.LightSetParam(lightRid, RenderingServer.LightParam.SpotAttenuation, 0.333333333f);
-                        RenderingServer.LightSetParam(lightRid, RenderingServer.LightParam.SpotAngle, state.spotAngle * 0.5f);
-                        break;
-                    }
-            }
+            light.SetColor(state.color.ToGodotColor(), state.intensity, state.range, state.spotAngle);
+            light.SetShadow(state.shadowType, state.shadowBias, state.shadowNormalBias);
         }
     }
 
