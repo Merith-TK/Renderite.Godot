@@ -39,7 +39,7 @@ public class CameraPortalInstance : SceneInstance
     public void Update(Camera3D viewer, (Transform3D transform, Projection projection)[] eyes)
     {
         if (_texture is null || _mesh is not { Initialized: true, InstanceValid: true } || !Base.IsVisibleInTree() || !_mesh.Base.IsVisibleInTree()
-            || (_mesh.Base.LayerMask & viewer.CullMask) == 0)
+            || (_mesh.Base.FullLayerMask & viewer.CullMask) == 0)
         {
             Hide(0);
             return;
@@ -134,16 +134,12 @@ public class CameraPortalInstance : SceneInstance
         private Environment _environment;
         private (bool shadows, bool transparent) _attached;
         private LodView? _lodView;
-        LodView? ILodCamera.LodView => _lodView;
+        LodView? ILodCamera.LodView => _lodView is { } view ? view with { CullMask = ViewContexts.GetCullMask(_camera) } : null;
         private uint _lodMask;
         uint ILodCamera.LodMask
         {
             get => _lodMask;
-            set
-            {
-                _lodMask = value;
-                RenderingServer.CameraSetCullMask(_camera, TransformNode.DefaultMask | value);
-            }
+            set => ViewContexts.SetLodMask(_camera, _lodMask = value);
         }
 
         public void Show(RenderTextureEntry texture, Transform3D transform, float scale, Plane clip, Projection eye, Camera3D viewer, CameraPortalState state)
@@ -163,8 +159,8 @@ public class CameraPortalInstance : SceneInstance
             if (clip.DistanceTo(transform.Origin) < 0f) projection = ClipNear(projection, transform, clip);
             RenderingServer.CameraSetTransform(_camera, transform);
             RenderingServer.CameraSetXRProjections(_camera, [projection], [Transform3D.Identity]);
-            RenderingServer.CameraSetCullMask(_camera, TransformNode.DefaultMask | _lodMask);
-            _lodView = new LodView(transform.Origin, halfHeight, false, TransformNode.DefaultMask);
+            ViewContexts.Set(_camera, state.portalMode ? RenderingContext.Portal : RenderingContext.Mirror, TransformNode.DefaultMask, true);
+            _lodView = new LodView(transform.Origin, halfHeight, false, 0);
 
             var clearMode = state.overrideClearFlag ?? CameraClearMode.Skybox;
             var transparent = clearMode is not CameraClearMode.Skybox;
@@ -178,14 +174,14 @@ public class CameraPortalInstance : SceneInstance
             _attached = (shadows, transparent);
             _environment ??= transparent ? CameraInstance.CreateEnvironment() : null;
             RenderingServer.CameraSetEnvironment(_camera, transparent ? _environment.GetRid() : new Rid());
-            texture.Attach(_camera, true, transparent);
-            texture.SetShadows(shadows);
+            texture.Attach(_camera, true, new CameraTarget(transparent, CameraTarget.All, Shadows: shadows));
         }
 
         public void Hide(RenderTextureEntry texture)
         {
             _lodView = null;
             texture?.SetEnabled(_camera, false);
+            if (_texture is not null) ViewContexts.Set(_camera, RenderingContext.Mirror, TransformNode.DefaultMask, false);
         }
 
         public void Detach()
@@ -193,6 +189,7 @@ public class CameraPortalInstance : SceneInstance
             _lodView = null;
             _texture?.Detach(_camera);
             _texture = null;
+            ViewContexts.Remove(_camera);
         }
 
         public void Free()

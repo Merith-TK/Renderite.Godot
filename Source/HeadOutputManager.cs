@@ -2,7 +2,6 @@ using System;
 using Godot;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.Scene;
-using Renderite.Godot.Source.Splats;
 using Renderite.Godot.Source.Vr;
 using Renderite.Shared;
 
@@ -42,8 +41,6 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         _camera = new Camera3D { CullMask = CullMask };
         AddChild(_camera);
 
-        SplatCameras.SetCullMask(_camera.GetCameraRid(), CullMask);
-
         SetupXR();
     }
 
@@ -72,7 +69,6 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         _xrOrigin.AddChild(_xrCamera);
         //adding it makes it the current one, but the desktop is shown until the host says something else
         _camera.Current = true;
-        SplatCameras.SetCullMask(_xrCamera.GetCameraRid(), CullMask);
         _vrInput = new VrInput(_xrInterface);
     }
 
@@ -111,6 +107,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         _camera.Fov = submitData.desktopFOV;
 
         var vrActive = IsXR && submitData.vrActive && !SessionLost;
+        ViewContexts.SetMain((vrActive ? _xrCamera : _camera).GetCameraRid(), renderSpace.ViewPositionIsExternal, CullMask);
         if (IsXR) HandleVR(submitData, renderSpace);
         if (vrActive == _lastVrActive) return;
         _lastVrActive = vrActive;
@@ -197,17 +194,18 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         set
         {
             _lodMask = value;
-            _camera.CullMask = CullMask | value;
-            if (IsXR) _xrCamera.CullMask = CullMask | value;
+            ViewContexts.SetLodMask(_camera.GetCameraRid(), value);
+            if (_xrCamera is not null) ViewContexts.SetLodMask(_xrCamera.GetCameraRid(), value);
         }
     }
     LodView? ILodCamera.LodView
     {
         get
         {
-            if (!IsVRActive) return new LodView(_camera.GlobalPosition, Mathf.Tan(Mathf.DegToRad(_camera.Fov) * 0.5f), false, CullMask);
+            var cullMask = ViewContexts.GetCullMask(ActiveCamera.GetCameraRid());
+            if (!IsVRActive) return new LodView(_camera.GlobalPosition, Mathf.Tan(Mathf.DegToRad(_camera.Fov) * 0.5f), false, cullMask);
             var projection = GetEyes()[0].projection;
-            return new LodView(_xrCamera.GlobalPosition, projection.Y.Y > 0f ? 1f / projection.Y.Y : 1f, false, CullMask);
+            return new LodView(_xrCamera.GlobalPosition, projection.Y.Y > 0f ? 1f / projection.Y.Y : 1f, false, cullMask);
         }
     }
 

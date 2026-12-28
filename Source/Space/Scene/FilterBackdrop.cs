@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
-using Renderite.Godot.Source.Splats;
+using Renderite.Shared;
 
 namespace Renderite.Godot.Source.Scene;
 
@@ -28,8 +28,7 @@ public class FilterBackdrop
     public FilterBackdrop(uint mask)
     {
         Mask = mask;
-        RenderingServer.CameraSetCullMask(Camera, mask);
-        SplatCameras.SetCullMask(Camera, mask);
+        ViewContexts.Set(Camera, RenderingContext.Camera, mask, true);
         RenderingServer.ViewportSetUseHdr2D(Viewport, true); //linear, like render textures
         RenderingServer.ViewportSetScenario(Viewport, Main.Scenario);
         RenderingServer.ViewportAttachCamera(Viewport, Camera);
@@ -62,7 +61,7 @@ public class FilterBackdrop
     {
         foreach (var material in _materials) material.SetBackdrop(new Rid());
         RenderingServer.FreeRid(Viewport);
-        SplatCameras.Remove(Camera);
+        ViewContexts.Remove(Camera);
         RenderingServer.FreeRid(Camera);
     }
 

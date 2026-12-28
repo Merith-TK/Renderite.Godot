@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Godot.NativeInterop;
+using Renderite.Godot.Source.Cameras;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.Scene;
 using Renderite.Godot.Source.SharedMemory;
@@ -19,6 +20,7 @@ public partial class RenderSpace : Node3D
     public Quaternion RootRotation;
     public Vector3 RootScale;
     public bool OverridePosition;
+    public bool ViewPositionIsExternal;
     public Vector3 OverridenPosition;
     public Quaternion OverridenRotation;
     public Vector3 OverridenScale;
@@ -49,6 +51,7 @@ public partial class RenderSpace : Node3D
         GaussianSplats = new SceneInstanceList<GaussianSplatInstance>(this);
         CameraPortals = new SceneInstanceList<CameraPortalInstance>(this);
         InitializeProbes();
+        InitializeOverrides();
     }
 
     /// <summary>
@@ -61,6 +64,8 @@ public partial class RenderSpace : Node3D
         GaussianSplats.CleanupAll();
         CameraPortals.CleanupAll();
         CleanupProbes();
+        CleanupOverrides();
+        _displays?.CleanupAll();
         Meshes.CleanupAll();
         SkinnedMeshes.CleanupAll();
         Lights.CleanupAll();
@@ -105,6 +110,7 @@ public partial class RenderSpace : Node3D
         RootScale = data.rootTransform.scale.ToGodotLiteral(); //we don't want to convert (1,1,1) to (-1,1,1)
 
         OverridePosition = data.overrideViewPosition;
+        ViewPositionIsExternal = data.viewPositionIsExternal;
         SkyboxMaterialId = data.skyboxMaterialAssetId;
         AmbientLight = data.ambientLight;
         OverridenPosition = data.overridenViewTransform.position.ToGodot();
@@ -123,6 +129,8 @@ public partial class RenderSpace : Node3D
         //last, because it needs the current renderers
         if (data.lodGroupUpdate is not null) HandleLodGroupsUpdate(data.lodGroupUpdate);
         if (data.gaussianSplatRenderersUpdate is not null) HandleGaussianSplatsUpdate(data.gaussianSplatRenderersUpdate);
+        HandleOverridesUpdate(data);
+        HandleDisplaysUpdate(data.blitToDisplaysUpdate);
     }
 
     private void HandleTransformUpdate(TransformsUpdate update)

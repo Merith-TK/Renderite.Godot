@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Renderite.Godot.Source.Cameras;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.Scene;
 using Renderite.Godot.Source.Splats;
@@ -129,6 +130,7 @@ public partial class RendererManager : Node
         foreach (var space in Spaces.Values) space.Cleanup();
         Spaces.Clear();
         ProbeRenderer.Free();
+        CameraTasks.Free();
         SkyboxManager.Reset();
         AssetManager.FreeAll();
     }
@@ -167,6 +169,7 @@ public partial class RendererManager : Node
             return;
         }
 
+        CameraTasks.Finish();
         _frameStartData.lastFrameIndex = LastFrameIndex;
         _frameStartData.inputs = InputManager.Instance.GetInputState();
         _frameStartData.performance.fps = (float)Performance.GetMonitor(Performance.Monitor.TimeFps);
@@ -286,11 +289,17 @@ public partial class RendererManager : Node
         var overlayTransform = HeadOutputManager.Instance.OverlayTransform;
         foreach (var space in Spaces.Values) space.UpdateOverlayLayers(overlayTransform, !submitData.vrActive);
 
+        RenderQuality.Update(Spaces.Values);
         ReflectionProbes.Update(Spaces.Values);
         ReflectionProbeInstance.FreeUnused();
         ProbeRenderer.Update();
         CameraPortalInstance.UpdateAll(Spaces.Values, HeadOutputManager.Instance);
+        CameraTasks.Start(submitData.renderTasks, Spaces);
+        TextureReadbacks.Start(submitData.readbackTasks);
+        BlitToDisplayInstance.UpdateAll();
+        PostProcessing.UpdateMain(HeadOutputManager.Instance.Camera, Spaces.Values, HeadOutputManager.Instance.IsVRActive);
         FilterBackdrop.Update(Spaces.Values);
+        ViewOverrides.Update();
         MeshInstance.RestoreMasks();
         DeformedMesh.UpdateAll();
 

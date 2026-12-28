@@ -80,6 +80,14 @@ public static class TransformHelpers
     /// </summary>
     public static RenderQuaternion ToRenderiteZflip(this Quaternion quaternion) => new(-quaternion.X, -quaternion.Y, quaternion.Z, quaternion.W);
     public static Color ToGodotColor(this RenderVector4 vec) => new(vec.x, vec.y, vec.z, vec.w);
+    /// <summary>
+    /// Unity's cameras expect their background color in sRGB, but the host sends linear ones. The result is darker, like in unity
+    /// </summary>
+    public static Vector4 ToLinearBackground(this RenderVector4 vec)
+    {
+        var color = vec.ToGodotColor().SrgbToLinear();
+        return new Vector4(color.R, color.G, color.B, color.A);
+    }
     public static Aabb ToGodot(this RenderBoundingBox boundingBox)
     {
         var center = boundingBox.center.ToGodot();

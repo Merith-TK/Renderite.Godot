@@ -94,6 +94,7 @@ public class MaterialManager
                 foreach (var keyword in variants) baseCode.Append($"#define {keyword}\n");
                 baseCode.Append(baseShader.Code);
                 shader.IsFilter = baseShader.Code.Contains("res://Resources/ShaderIncs/Filters/");
+                shader.CastsShadows = !shader.IsFilter && ShaderInstance.GetCastsShadows(shaderName, baseShader.Code);
                 shader.BaseShader = baseCode.ToString();
             }
             else GD.Print($"Unimplemented: {shaderName}");
