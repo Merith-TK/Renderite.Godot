@@ -4,7 +4,7 @@ using Renderite.Shared;
 
 namespace Renderite.Godot.Source.SharedMemory;
 
-// NOTE: decompiled code
+// From https://github.com/Yellow-Dog-Man/Renderite (Renderite.Unity/IPC), Copyright (c) 2026 Yellow Dog Man Studios s.r.o., MIT License
 public class SharedMemoryViewSlice<T> : BackingMemoryBuffer where T : unmanaged
 {
     private int _sizeBytes;

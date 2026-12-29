@@ -5,7 +5,7 @@ using Renderite.Shared;
 
 namespace Renderite.Godot.Source.SharedMemory;
 
-// NOTE: decompiled code
+// From https://github.com/Yellow-Dog-Man/Renderite (Renderite.Unity/IPC), Copyright (c) 2026 Yellow Dog Man Studios s.r.o., MIT License
 public class SharedMemoryAccessor
 {
     public static SharedMemoryAccessor Instance;
@@ -31,18 +31,25 @@ public class SharedMemoryAccessor
 
     private SharedMemoryView GetMemoryView<T>(SharedMemoryBufferDescriptor<T> descriptor) where T : unmanaged
     {
-        if (!_views.TryGetValue(descriptor.bufferId, out var value))
+        //both messaging threads get here
+        lock (_views)
         {
-            value = new SharedMemoryView(this, descriptor.bufferId, descriptor.bufferCapacity);
-            _views.Add(descriptor.bufferId, value);
+            if (!_views.TryGetValue(descriptor.bufferId, out var value))
+            {
+                value = new SharedMemoryView(this, descriptor.bufferId, descriptor.bufferCapacity);
+                _views.Add(descriptor.bufferId, value);
+            }
+            return value;
         }
-        return value;
     }
 
     public void ReleaseView(int bufferId)
     {
-        if (!_views.TryGetValue(bufferId, out var value)) return;
-        value.Dispose();
-        _views.Remove(bufferId);
+        lock (_views)
+        {
+            if (!_views.TryGetValue(bufferId, out var value)) return;
+            value.Dispose();
+            _views.Remove(bufferId);
+        }
     }
 }
