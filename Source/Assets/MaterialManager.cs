@@ -39,47 +39,11 @@ public class MaterialManager
         "_ZWrite",
     ];
 
-    public Dictionary<string, ShaderInstance> Shaders = new();
-    public Dictionary<int, ShaderInstance> ShaderMap = new();
+    public readonly ShaderUploadHandler ShaderUploads = new();
     public Dictionary<int, MaterialInstance> Materials = new();
     
-    public void Handle(ShaderUpload command)
-    {
-        var shaderData = command.file.Split(" ");
-        var variants = shaderData.Skip(1).ToArray();
-        var shaderName = shaderData.First();
-
-        var path = $"res://Resources/Shaders/{shaderName}.gdshader";
-
-        if (Shaders.TryGetValue(command.file, out var s)) ShaderMap[command.assetId] = s;
-        else
-        {
-            var shader = new ShaderInstance();
-            if (ResourceLoader.Exists(path))
-            {
-                //GD.Print($"Loading {path} with keywords {(variants.Length > 0 ? string.Join(" ", variants) : "none")}");
-                var baseShader = ResourceLoader.Load<Shader>(path);
-                var baseCode = new StringBuilder();
-                foreach (var keyword in variants) baseCode.Append($"#define {keyword}\n");
-                baseCode.Append(baseShader.Code);
-                shader.BaseShader = baseCode.ToString();
-            }
-            else GD.Print($"Unimplemented: {shaderName}");
-            Shaders[command.file] = shader;
-            ShaderMap[command.assetId] = shader;
-        }
-        
-        var result = new ShaderUploadResult
-        {
-            assetId = command.assetId,
-            instanceChanged = true,
-        };
-        RendererManager.Instance.BackgroundMessagingManager.SendCommand(result);
-    }
-    public void Handle(ShaderUnload command)
-    {
-        ShaderMap.Remove(command.assetId);
-    }
+    public void Handle(ShaderUpload command) => ShaderUploads.Handle(command);
+    public void Handle(ShaderUnload command) => ShaderUploads.Handle(command);
 
     public void Handle(MaterialPropertyIdRequest request)
     {
@@ -178,7 +142,7 @@ public class MaterialManager
                 {
                     case MaterialPropertyUpdateType.SetShader:
                     {
-                        materialTarget.Shader = ShaderMap.GetValueOrDefault(propertyId);
+                        materialTarget.Shader = ShaderUploads.ShaderMap.GetValueOrDefault(propertyId);
                         if (!materialTarget.Instantiated)
                         {
                             instanceChanged = true;

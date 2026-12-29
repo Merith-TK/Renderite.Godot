@@ -116,10 +116,10 @@ public class MaterialInstance
         set
         {
             if (field == value) return;
-            field?.Return(Variant);
+            field?.Return(Variant, "");
             field = value;
             UseBlendMode = false;
-            RenderingServer.MaterialSetShader(MaterialRid, field?.GetShader(Variant) ?? new Rid());
+            RenderingServer.MaterialSetShader(MaterialRid, field?.GetShader(Variant, System.Array.Empty<string>()) ?? new Rid());
             //_paramCache.Clear();
             foreach (var entry in _textureCache.Where(i => i.Value is not null)) entry.Value.FlagsChanged -= EntryOnFlagsChanged;
             _textureCache.Clear();
@@ -157,8 +157,8 @@ public class MaterialInstance
         if (oldVariant == newVariant) return;
         //GD.Print($"Changing shader variant. Old: {oldVariant:X} New: {newVariant:X}");
         Variant = newVariant;
-        RenderingServer.MaterialSetShader(MaterialRid, Shader.GetShader(Variant));
-        Shader.Return(oldVariant);
+        RenderingServer.MaterialSetShader(MaterialRid, Shader.GetShader(Variant, System.Array.Empty<string>()));
+        Shader.Return(oldVariant, "");
     }
 
     //TODO: apparently frooxengine just doesn't remove materials? uhhhhhhh?
