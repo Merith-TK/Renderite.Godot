@@ -15,7 +15,7 @@ namespace Renderite.Godot.Source.Vr;
 public class VrInput
 {
     private readonly XRInterface _interface;
-    private readonly Controller[] _controllers = [new(Chirality.Left), new(Chirality.Right)];
+    private readonly Controller[] _controllers;
     private readonly List<(XRPositionalTracker tracker, TrackerState state)> _trackers = [];
     private readonly Dictionary<string, TrackerState> _trackerStates = new();
     private bool _trackersChanged = true;
@@ -35,6 +35,8 @@ public class VrInput
         var info = xrInterface.GetSystemInfo();
         _state.headsetState.headsetManufacturer = "OpenXR";
         _state.headsetState.headsetModel = info.TryGetValue("OpenXRSystemName", out var name) ? name.AsString() : xrInterface.GetName().ToString();
+        var steam = info.TryGetValue("XRRuntimeName", out var runtime) && runtime.AsString().StartsWith("SteamVR");
+        _controllers = [new Controller(Chirality.Left, steam), new Controller(Chirality.Right, steam)];
         XRServer.TrackerAdded += OnTrackersChanged;
         XRServer.TrackerRemoved += OnTrackersChanged;
     }
@@ -160,7 +162,7 @@ public class VrInput
     /// <summary>
     /// One hand with its controller. The host never forgets a controller and can't change its type, so another kind gets another id
     /// </summary>
-    private class Controller(Chirality side)
+    private class Controller(Chirality side, bool steam)
     {
         private readonly bool _left = side is Chirality.Left;
         private readonly StringName _trackerName = side is Chirality.Left ? "left_hand" : "right_hand";
@@ -170,7 +172,7 @@ public class VrInput
         private Transform3D _aimToHost;
         private string _profile;
         private HandState _hand;
-        private bool _checked;
+        private bool _checked, _wristChecked;
 
         public void Update(VR_InputsState state, bool active)
         {
@@ -356,6 +358,34 @@ public class VrInput
         private const int Segments = BodyNode.LeftPinky_Tip - BodyNode.LeftThumb_Metacarpal + 1;
         //godot turns the joints for its own skeletons, turning them again undoes it
         private static readonly Basis JointAdjustment = new(new Quaternion(0f, -Mathf.Sqrt(0.5f), Mathf.Sqrt(0.5f), 0f));
+        /// <summary>
+        /// SteamVR's wrist for OpenXR points away from the base of the middle finger, which is beside it. That's 24 to 29 degrees off the
+        /// wrist unity's renderer gets, depending on how closed the hand is, and all fingers are relative to it. The bases of the middle
+        /// and little finger never move relative to each other, so the line between them shows where the wrist has to point
+        /// </summary>
+        private Transform3D CorrectWrist(Transform3D wrist, Vector3 middle, Vector3 little)
+        {
+            const float lineAngle = 2.42f; //of that line in SteamVR's skeleton, relative to the side of unity's wrist
+            var mirror = _left ? 1f : -1f;
+            var line = wrist.Basis.Inverse() * (middle - little);
+            if (!line.IsFinite() || new Vector2(line.X, line.Z).IsZeroApprox()) return wrist;
+            var angle = Mathf.Atan2(-line.Z, line.X * mirror) - Mathf.DegToRad(lineAngle);
+            return new Transform3D(wrist.Basis * new Basis(Vector3.Up, angle * mirror), wrist.Origin);
+        }
+
+        /// <summary>
+        /// The wrist of index controllers has a fixed place, so a wrong assumption is seen in the log
+        /// </summary>
+        private void CheckWrist(Transform3D original, Transform3D corrected)
+        {
+            _wristChecked = true;
+            var controller = _state.rotation.ToGodotLiteral();
+            var expected = (controller * _state.handRotation.ToGodotLiteral()).Normalized();
+            float Difference(Transform3D wrist) => Mathf.RadToDeg(expected.AngleTo(Convert(wrist).Item2.ToGodotLiteral()));
+            var position = _state.position.ToGodotLiteral() + controller * _state.handPosition.ToGodotLiteral();
+            GD.Print($"VR: wrist of the {(_left ? "left" : "right")} hand differs by {position.DistanceTo(_hand.wristPosition.ToGodotLiteral()) * 100f:0.0} cm and {Difference(corrected):0.0} degrees from what's expected, {Difference(original):0.0} without the correction");
+        }
+
         private void UpdateHand(VR_InputsState state, bool active)
         {
             var tracker = XRServer.GetTracker(_handName) as XRHandTracker;
@@ -390,7 +420,10 @@ public class VrInput
                 _hand.isTracking = false;
                 return;
             }
+            var original = wrist;
+            if (steam) wrist = CorrectWrist(wrist, Joint(XRHandTracker.HandJoint.MiddleFingerMetacarpal).Origin, Joint(XRHandTracker.HandJoint.PinkyFingerMetacarpal).Origin);
             (_hand.wristPosition, _hand.wristRotation) = Convert(wrist);
+            if (steam && !_wristChecked && _state is IndexControllerState { isTracking: true }) CheckWrist(original, wrist);
             var toWrist = wrist.AffineInverse();
             //both lists have thumb to little finger, from the wrist to the tip, the thumb without an intermediate segment
             for (var i = 0; i < Segments; i++)
