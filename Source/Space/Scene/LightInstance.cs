@@ -13,12 +13,15 @@ public class LightInstance : AssetSceneInstance
     //lights shine on everything and for every camera, in unity they do even on a hidden layer
     protected override void UpdateLayerMask() => RenderingServer.InstanceSetLayerMask(InstanceRid, uint.MaxValue);
 
-    protected override void BaseOnGlobalTransformChanged(TransformNode obj)
+    protected override Transform3D GlobalTransform
     {
-        var transform = obj.GlobalTransform;
-        //the size of the node doesn't matter in unity, here it would break the shadows
-        transform.Basis = transform.Basis.Orthonormalized() * new Basis(new Quaternion(Vector3.Right, Mathf.Pi));
-        RenderingServer.InstanceSetTransform(InstanceRid, transform);
+        get
+        {
+            var transform = Base.GlobalTransform;
+            //the size of the node doesn't matter in unity, here it would break the shadows. godot's lights also point the other way
+            transform.Basis = transform.Basis.Orthonormalized() * new Basis(new Quaternion(Vector3.Right, Mathf.Pi));
+            return transform;
+        }
     }
 
     public void SetType(RenderingServer.LightType type)
@@ -45,6 +48,8 @@ public class LightInstance : AssetSceneInstance
     private static Rid CreateDirectional()
     {
         var light = RenderingServer.DirectionalLightCreate();
+        //the default of 0.5 is meant for the other types, godot doubles it for them. DirectionalLight3D sets this too
+        RenderingServer.LightSetParam(light, RenderingServer.LightParam.Specular, 1f);
         RenderQuality.ApplyToDirectional(light);
         return light;
     }
