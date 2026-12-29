@@ -172,7 +172,7 @@ public class VrInput
         private Transform3D _aimToHost;
         private string _profile;
         private HandState _hand;
-        private bool _checked, _wristChecked;
+        private bool _checked;
 
         public void Update(VR_InputsState state, bool active)
         {
@@ -373,19 +373,6 @@ public class VrInput
             return new Transform3D(wrist.Basis * new Basis(Vector3.Up, angle * mirror), wrist.Origin);
         }
 
-        /// <summary>
-        /// The wrist of index controllers has a fixed place, so a wrong assumption is seen in the log
-        /// </summary>
-        private void CheckWrist(Transform3D original, Transform3D corrected)
-        {
-            _wristChecked = true;
-            var controller = _state.rotation.ToGodotLiteral();
-            var expected = (controller * _state.handRotation.ToGodotLiteral()).Normalized();
-            float Difference(Transform3D wrist) => Mathf.RadToDeg(expected.AngleTo(Convert(wrist).Item2.ToGodotLiteral()));
-            var position = _state.position.ToGodotLiteral() + controller * _state.handPosition.ToGodotLiteral();
-            GD.Print($"VR: wrist of the {(_left ? "left" : "right")} hand differs by {position.DistanceTo(_hand.wristPosition.ToGodotLiteral()) * 100f:0.0} cm and {Difference(corrected):0.0} degrees from what's expected, {Difference(original):0.0} without the correction");
-        }
-
         private void UpdateHand(VR_InputsState state, bool active)
         {
             var tracker = XRServer.GetTracker(_handName) as XRHandTracker;
@@ -420,10 +407,8 @@ public class VrInput
                 _hand.isTracking = false;
                 return;
             }
-            var original = wrist;
             if (steam) wrist = CorrectWrist(wrist, Joint(XRHandTracker.HandJoint.MiddleFingerMetacarpal).Origin, Joint(XRHandTracker.HandJoint.PinkyFingerMetacarpal).Origin);
             (_hand.wristPosition, _hand.wristRotation) = Convert(wrist);
-            if (steam && !_wristChecked && _state is { isTracking: true } && _profile.EndsWith("index_controller")) CheckWrist(original, wrist);
             var toWrist = wrist.AffineInverse();
             //both lists have thumb to little finger, from the wrist to the tip, the thumb without an intermediate segment
             for (var i = 0; i < Segments; i++)
