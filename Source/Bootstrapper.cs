@@ -45,7 +45,9 @@ public class Bootstrapper
         var startInfo = new ProcessStartInfo
         {
             FileName = dotnetExecutable,
-            Arguments = $"{dllPath} -shmprefix {ShmPrefix} {resoniteArgs} -renderer {Process.GetCurrentProcess().ProcessName}",
+            // Quote dllPath: install paths contain spaces (Program Files (x86)),
+            // and dotnet splits Arguments on them otherwise.
+            Arguments = $""{dllPath}" -shmprefix {ShmPrefix} {resoniteArgs} -renderer {Process.GetCurrentProcess().ProcessName}",
             WorkingDirectory = resonitePath,
             UseShellExecute = false,
             RedirectStandardOutput = true,
