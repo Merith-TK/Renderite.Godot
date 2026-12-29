@@ -249,8 +249,8 @@ public class MeshAsset
 
             var built = BuildVariantSurface(variant, arrays, format, primitive, indices);
             //surfaces the variant doesn't apply to are copied as is
-            if (built is null) RenderingServer.MeshAddSurfaceFromArrays(mesh, primitive, arrays, null, null, format);
-            else RenderingServer.MeshAddSurfaceFromArrays(mesh, RenderingServer.PrimitiveType.Triangles, built.Value.arrays, null, null, built.Value.format);
+            if (built is null) SafeCalls.AddSurface(mesh, primitive, arrays, format);
+            else SafeCalls.AddSurface(mesh, RenderingServer.PrimitiveType.Triangles, built.Value.arrays, built.Value.format);
         }
         catch (Exception e)
         {
@@ -462,6 +462,7 @@ public class MeshAsset
             }
 
             var span = meshBuffer.GetRawVertexBufferData();
+            if (span.IsEmpty) goto end; //without vertices nothing is drawn, whatever the submeshes say
             BinaryReader vertReader;
             unsafe
             {
@@ -947,7 +948,7 @@ public class MeshAsset
                 var arr = content.Blendshapes is null ? baseArray.Duplicate() : content.Surfaces![i];
                 if (content.Blendshapes is null) arr[(int)Mesh.ArrayType.Index] = indexList[i];
                 var type = typeList[i];
-                if (i < MaxSurfaces) RenderingServer.MeshAddSurfaceFromArrays(content.Mesh, type, arr, null, null, form);
+                if (i < MaxSurfaces) SafeCalls.AddSurface(content.Mesh, type, arr, form);
                 content.Formats.Add(form);
                 content.Primitives.Add(type);
             }

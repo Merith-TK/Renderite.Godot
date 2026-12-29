@@ -154,7 +154,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         //only so there's no warning, that one would be printed every frame too
         RenderingServer.ViewportAttachCamera(_black.GetViewportRid(), _xrCamera.GetCameraRid());
         //it only counts as one for XR once it has some. it sets the real ones itself while it's the current one
-        RenderingServer.CameraSetXRProjections(_xrCamera.GetCameraRid(), [Projection.Identity, Projection.Identity]);
+        SafeCalls.SetXRProjections(_xrCamera.GetCameraRid(), [Projection.Identity, Projection.Identity]);
     }
 
     private void HandleVR(FrameSubmitData submitData, RenderSpace renderSpace)

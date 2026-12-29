@@ -6,6 +6,7 @@ using Godot;
 using Godot.Collections;
 using Renderite.Godot.Source.Video;
 using Renderite.Shared;
+using Renderite.Godot.Source.Helpers;
 
 namespace Renderite.Godot.Source.Desktop;
 
@@ -183,14 +184,14 @@ public class DesktopManager
 
         if (!_pipeline.IsValid)
         {
-            _shader = Device.ShaderCreateFromSpirV(GD.Load<RDShaderFile>("res://Resources/Compute/DesktopToRgb.glsl").GetSpirV());
-            _pipeline = Device.ComputePipelineCreate(_shader);
+            _shader = SafeCalls.Call(GD.Load<RDShaderFile>("res://Resources/Compute/DesktopToRgb.glsl").GetSpirV(), i => Device.ShaderCreateFromSpirV(i));
+            _pipeline = Device.CreateComputePipeline(_shader);
         }
         var buffer = new RDUniform { UniformType = RenderingDevice.UniformType.StorageBuffer, Binding = 0 };
         buffer.AddId(screen.Buffer);
         var image = new RDUniform { UniformType = RenderingDevice.UniformType.Image, Binding = 1 };
         image.AddId(screen.Output);
-        screen.Uniforms = Device.UniformSetCreate([buffer, image], _shader, 0);
+        screen.Uniforms = Device.CreateUniformSet([buffer, image], _shader, 0);
     }
     private static void Free(Screen screen)
     {

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Godot;
 using Renderite.Godot.Source.SharedMemory;
 using Renderite.Shared;
+using Renderite.Godot.Source.Helpers;
 using Environment = Godot.Environment;
 using File = System.IO.File;
 using Path = System.IO.Path;
@@ -298,7 +299,7 @@ public partial class QaParticles : Node
         if (_textures.TryGetValue(path, out var entry)) return entry;
         var image = Image.LoadFromFile(path);
         image.FlipY(); //the engine sends the bottom row first
-        return _textures[path] = new TextureEntry { Rid = RenderingServer.Texture2DCreate(image), Flags = TextureFlags.FilterLinear | (srgb ? TextureFlags.ProfileSRGB : TextureFlags.ProfileLinear) };
+        return _textures[path] = new TextureEntry { Rid = SafeCalls.CreateTexture(image), Flags = TextureFlags.FilterLinear | (srgb ? TextureFlags.ProfileSRGB : TextureFlags.ProfileLinear) };
     }
 
     private SharedMemoryBufferDescriptor<T> Share<T>(T[] values) where T : unmanaged

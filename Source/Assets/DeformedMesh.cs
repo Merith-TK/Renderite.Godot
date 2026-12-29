@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Godot;
+using Renderite.Godot.Source.Helpers;
 
 namespace Renderite.Godot.Source;
 
@@ -48,7 +49,7 @@ public class DeformedMesh
         for (var i = 0; i < _surfaces.Length; i++)
         {
             var (arrays, format, primitive, sources) = source.GetSurface(i, kind.variant);
-            RenderingServer.MeshAddSurfaceFromArrays(GetMesh(i), primitive, arrays, null, null, format | RenderingServer.ArrayFormat.FlagUseStorageBuffer);
+            SafeCalls.AddSurface(GetMesh(i), primitive, arrays, format | RenderingServer.ArrayFormat.FlagUseStorageBuffer);
             var moved = blendshapes.OffsetCount == 0 ? [] : blendshapes.GetMovedVertices(arrays, sources);
             if (moved.Length == 0) continue;
             var hasNormals = format.HasFlag(RenderingServer.ArrayFormat.FormatNormal);
@@ -120,7 +121,7 @@ public class DeformedMesh
         for (var i = 0; i < _surfaces.Length; i++)
         {
             if (_surfaces[i].MovedCount == 0 || _surfaces[i].UniformSet.IsValid) continue;
-            _surfaces[i].UniformSet = device.UniformSetCreate(
+            _surfaces[i].UniformSet = device.CreateUniformSet(
             [
                 Uniform(0, _blendshapes.OffsetsBuffer),
                 Uniform(1, _weightsBuffer),
@@ -173,10 +174,10 @@ public class DeformedMesh
     private static readonly Lazy<(Rid shader, Rid pipeline)> Pipeline = new(() =>
     {
         var device = RenderingServer.GetRenderingDevice();
-        var code = device.ShaderCompileSpirVFromSource(new RDShaderSource { SourceCompute = ShaderCode });
+        var code = SafeCalls.Call(new RDShaderSource { SourceCompute = ShaderCode }, i => device.ShaderCompileSpirVFromSource(i));
         if (code.CompileErrorCompute.Length > 0) GD.PrintErr($"Blendshape shader error: {code.CompileErrorCompute}");
-        var shader = device.ShaderCreateFromSpirV(code);
-        return (shader, device.ComputePipelineCreate(shader));
+        var shader = SafeCalls.Call(code, i => device.ShaderCreateFromSpirV(i));
+        return (shader, device.CreateComputePipeline(shader));
     });
 
     //encoding of normals and tangents: see godot's skeleton.glsl and Vector3::octahedron_tangent_encode

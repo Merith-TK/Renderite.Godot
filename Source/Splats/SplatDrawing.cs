@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Godot;
 using Renderite.Godot.Source.Scene;
+using Renderite.Godot.Source.Helpers;
 using Device = Godot.RenderingDevice;
 
 namespace Renderite.Godot.Source.Splats;
@@ -91,9 +92,9 @@ public static class SplatDrawing
             Capacity = capacity;
             Sorter = new SplatSorter(capacity);
             _views = SplatShaders.CreateBuffer((long)capacity * ViewSize);
-            ViewSet = SplatShaders.Device.UniformSetCreate([SplatShaders.Uniform(0, Parameters, Device.UniformType.UniformBuffer),
+            ViewSet = SplatShaders.Device.CreateUniformSet([SplatShaders.Uniform(0, Parameters, Device.UniformType.UniformBuffer),
                 SplatShaders.Uniform(1, _views), SplatShaders.Uniform(2, Sorter.Source), SplatShaders.Uniform(3, Arguments)], ViewShader.Value.shader, 1);
-            DrawSet = SplatShaders.Device.UniformSetCreate([SplatShaders.Uniform(0, _views), SplatShaders.Uniform(1, Sorter.Result)], DrawShader.Value, 0);
+            DrawSet = SplatShaders.Device.CreateUniformSet([SplatShaders.Uniform(0, _views), SplatShaders.Uniform(1, Sorter.Result)], DrawShader.Value, 0);
         }
         public void Free()
         {
@@ -160,9 +161,9 @@ public static class SplatDrawing
         }
         if (!_sampler.IsValid)
         {
-            _sampler = SplatShaders.Device.SamplerCreate(new RDSamplerState());
-            _placeholder = SplatShaders.Device.TextureCreate(new RDTextureFormat { Format = Device.DataFormat.R8G8B8A8Unorm, Width = 1, Height = 1, UsageBits = Device.TextureUsageBits.SamplingBit },
-                new RDTextureView(), [new byte[4]]);
+            _sampler = SafeCalls.Call(new RDSamplerState(), i => SplatShaders.Device.SamplerCreate(i));
+            _placeholder = SplatShaders.Device.CreateTexture(new RDTextureFormat { Format = Device.DataFormat.R8G8B8A8Unorm, Width = 1, Height = 1, UsageBits = Device.TextureUsageBits.SamplingBit },
+                [new byte[4]]);
         }
         SplatCameras.SetEnabled(true);
         SplatMarks.Set(true);
@@ -311,6 +312,6 @@ public static class SplatDrawing
             depth.FrontOpFail = depth.BackOpFail = Device.StencilOperation.Zero;
         }
         var samples = new RDPipelineMultisampleState { SampleCount = device.FramebufferFormatGetTextureSamples(format) };
-        return pipelines[format] = device.RenderPipelineCreate(shader, format, -1, Device.RenderPrimitive.Triangles, new RDPipelineRasterizationState(), samples, depth, blend);
+        return pipelines[format] = device.CreateRenderPipeline(shader, format, samples, depth, blend);
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using Godot;
+using Renderite.Godot.Source.Helpers;
 
 namespace Renderite.Godot.Source.Splats;
 
@@ -19,12 +20,12 @@ public static class SplatShaders
         var code = GD.Load<RDShaderFile>($"res://Resources/Compute/{name}.glsl").GetSpirV();
         var error = code.CompileErrorCompute + code.CompileErrorVertex + code.CompileErrorFragment;
         if (error.Length > 0) throw new InvalidOperationException($"Shader {name} doesn't compile: {error}");
-        return Device.ShaderCreateFromSpirV(code, name);
+        return SafeCalls.Call(code, i => Device.ShaderCreateFromSpirV(i, name));
     }
     public static (Rid shader, Rid pipeline) LoadCompute(string name)
     {
         var shader = Load(name);
-        return (shader, Device.ComputePipelineCreate(shader));
+        return (shader, Device.CreateComputePipeline(shader));
     }
 
     public static Rid CreateBuffer(long bytes, RenderingDevice.StorageBufferUsage usage = 0) 

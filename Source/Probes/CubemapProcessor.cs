@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using Godot;
 using Renderite.Shared;
+using Renderite.Godot.Source.Helpers;
 
 namespace Renderite.Godot.Source;
 
@@ -32,7 +33,7 @@ public class ProbeCubemap
         Size = size;
         Mips = System.Numerics.BitOperations.Log2((uint)size) + 1;
         var device = RenderingServer.GetRenderingDevice();
-        Data = device.TextureCreate(new RDTextureFormat
+        Data = device.CreateTexture(new RDTextureFormat
         {
             Width = (uint)size,
             Height = (uint)size,
@@ -41,8 +42,8 @@ public class ProbeCubemap
             TextureType = RenderingDevice.TextureType.Cube,
             Format = RenderingDevice.DataFormat.R16G16B16A16Sfloat,
             UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit | RenderingDevice.TextureUsageBits.CanCopyFromBit,
-        }, new RDTextureView());
-        Levels = Enumerable.Range(0, Mips).Select(i => device.TextureCreateSharedFromSlice(new RDTextureView(), Data, 0, (uint)i, 1, RenderingDevice.TextureSliceType.Cubemap)).ToArray();
+        });
+        Levels = Enumerable.Range(0, Mips).Select(i => SafeCalls.Call(new RDTextureView(), view => device.TextureCreateSharedFromSlice(view, Data, 0, (uint)i, 1, RenderingDevice.TextureSliceType.Cubemap))).ToArray();
         Texture = RenderingServer.TextureRdCreate(Data, RenderingServer.TextureLayeredType.Cubemap);
     }
 
@@ -110,7 +111,7 @@ public static class CubemapProcessor
         input.AddId(texture);
         var output = new RDUniform { Binding = 1, UniformType = RenderingDevice.UniformType.StorageBuffer };
         output.AddId(buffer);
-        var set = device.UniformSetCreate([input, output], shader, 0);
+        var set = device.CreateUniformSet([input, output], shader, 0);
         if (!set.IsValid)
         {
             device.FreeRid(buffer);
@@ -155,10 +156,10 @@ public static class CubemapProcessor
     private static Lazy<(Rid shader, Rid pipeline)> Program(string code) => new(() =>
     {
         var device = RenderingServer.GetRenderingDevice();
-        var compiled = device.ShaderCompileSpirVFromSource(new RDShaderSource { SourceCompute = Common + code });
+        var compiled = SafeCalls.Call(new RDShaderSource { SourceCompute = Common + code }, i => device.ShaderCompileSpirVFromSource(i));
         if (compiled.CompileErrorCompute.Length > 0) GD.PrintErr($"Cubemap shader error: {compiled.CompileErrorCompute}");
-        var shader = device.ShaderCreateFromSpirV(compiled);
-        return (shader, device.ComputePipelineCreate(shader));
+        var shader = SafeCalls.Call(compiled, i => device.ShaderCreateFromSpirV(i));
+        return (shader, device.CreateComputePipeline(shader));
     });
 
     private const string Common = """
