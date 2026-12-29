@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Renderite.Godot.Source.SharedMemory;
 
-// NOTE: decompiled code
+// From https://github.com/Yellow-Dog-Man/Renderite (Renderite.Unity/IPC), Copyright (c) 2026 Yellow Dog Man Studios s.r.o., MIT License
 public class SharedMemoryView : IDisposable
 {
     private MemoryView _view;
