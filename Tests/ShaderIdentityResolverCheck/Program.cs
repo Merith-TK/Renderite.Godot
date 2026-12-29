@@ -255,6 +255,15 @@ CheckInfer("ui text outline", Infer("UI_TextUnlit", "ui_textunlit",
 CheckInfer("ui unlit cutout mask", Infer("UI_Unlit", "ui_unlit",
     new[] { "_MainTex", "_MaskTex" }, Array.Empty<string>(),
     cutout: true), "ALPHACLIP", "_MASK_TEXTURE_CLIP");
+// UIX rect clip: _Rect presence turns RECTCLIP on for UI shaders
+// (material-carried case; block-carried _Rect is handled by the
+// override material in MaterialManager).
+CheckInfer("ui unlit rectclip", Infer("UI_Unlit", "ui_unlit",
+    new[] { "_MainTex" }, new[] { "_Rect" }), "RECTCLIP");
+CheckInfer("ui text rectclip", Infer("UI_TextUnlit", "ui_textunlit",
+    new[] { "_FontAtlas" }, new[] { "_Rect" }), "MSDF", "RECTCLIP");
+CheckInfer("ui unlit no rect no clip", Infer("UI_Unlit", "ui_unlit",
+    new[] { "_MainTex" }, Array.Empty<string>()));
 // Unknown shader infers nothing.
 CheckInfer("unknown shader", Infer("Fresnel", "fresnel",
     new[] { "_Tex" }, new[] { "_Color" }));

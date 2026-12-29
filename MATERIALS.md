@@ -210,13 +210,10 @@ should be judged on a fresh screenshot first.
 
 ## Remaining gaps, ranked
 
-1. **Material property blocks are discarded.**
-   `MaterialManager` reads and throws away property-block
-   updates (the `isMaterialPropertyBlock` branch is a TODO).
-   Per-renderer overrides — alpha, tint — live there, so some
-   objects will still show wrong until blocks are applied as
-   per-instance material overrides. This may also explain part
-   of the "disabled" geometry if it was hidden by alpha.
+1. **Material property blocks** — implemented 2026-12-28
+   (later section below); override materials per (material,
+   block). Remaining: blocks on skinned meshes go through the
+   same mesh-state path and should work, unverified in game.
 2. **Keyword variants presence cannot distinguish.** Mask
    multiply vs clip (guessed from render type), overlay depth
    behavior, polar UV, right-eye ST, detail scaling, specular
@@ -234,3 +231,95 @@ should be judged on a fresh screenshot first.
 6. **Cubemaps, 3D and render textures unhandled** in
    AssetManager; reflection approximation uses Godot's
    environment instead of the host cubemap.
+
+
+## Render spaces, UIX culling, skybox (2026-12-28, later)
+
+Verified against the public Renderite source
+(Yellow-Dog-Man/Renderite: Renderite.Shared protocol models and
+the Renderite.Unity reference implementation, read as text on
+Lantern VM) and a local Resonite install's assembly metadata
+(Dec 12 build on the VM; ilspycmd crashed on its version stamp,
+so FrooxEngine internals were checked by metadata strings only:
+IUIX_Material.RectClip, Userspace, IsUserspace/IsLocalSpace all
+exist). Decompiled/metadata reference stays on the VM; nothing
+copied into this repo.
+
+### Spaces model: Zach's model, corrected in detail
+
+The protocol carries a list of render spaces per frame
+(FrameSubmitData.renderSpaces). Each RenderSpaceUpdate has: id,
+isActive, isOverlay, isPrivate, rootTransform,
+viewPositionIsExternal, overrideViewPosition +
+overridenViewTransform, skyboxMaterialAssetId, ambientLight
+(SH2), plus per-space transform/mesh/skinned/light/camera and
+other renderable updates. There is no named world/local/desktop
+enum and no camera-attached flag: the distinction is flags on
+generic spaces.
+
+- Exactly one active non-overlay space is the world (both
+  renderers throw on two). Its rootTransform positions the head
+  output; overrideViewPosition is freecam/third-person.
+- Active overlay spaces are the local/dashboard UI. Unity
+  positions each overlay root against the head output transform:
+  pos = head.pos - rootPosition, rot = head.rot * rootRotation,
+  scale = head.scale. That is the camera attachment Zach
+  described; it is computed renderer-side from isOverlay, not
+  sent as a transform.
+- isPrivate puts the space on a private layer in Unity (cameras
+  that should not see it, e.g. streams/portals); the Godot
+  renderer does not implement layers yet.
+- Desktop mode is a head-output type (Screen vs VR), not a
+  third space kind. The dashboard in desktop is still an overlay
+  space positioned against the screen camera.
+
+Bugs fixed here: overlay positioning used the world space root
+as reference (dashboard parked in world space) and only
+positioned one overlay. Now every active overlay positions
+against HeadOutputManager.GlobalTransform after head
+positioning, using the Unity formula. Space state changes log
+as [RenderSpace] lines so the next run shows exactly what the
+host sends.
+
+### UIX culling: property blocks + RECTCLIP
+
+Two stacked causes, both renderer-side:
+
+1. Material property blocks were read and discarded (gap 1
+   above). UIX per-element overrides live there. Blocks are now
+   stored (MaterialPropertyBlockInstance) and applied per mesh
+   material slot through override material RIDs keyed by
+   (material, block), refreshed in place on change from either
+   side. First-seen block property names log as [PropertyBlock]
+   lines.
+2. Rect clipping is keyword-gated: DoRectClip(_Rect) compiles
+   to nothing without RECTCLIP, and inference never emitted it.
+   _Rect presence now infers RECTCLIP for UI_Unlit /
+   UI_TextUnlit, whether _Rect arrives on the material or only
+   in the block (override materials add the define).
+
+### Skybox
+
+The host signals sky as skyboxMaterialAssetId on the active
+non-overlay space; Unity assigns that material to
+RenderSettings.skybox and ambientLight to the ambient probe.
+The Godot renderer ignored both, leaving the scene's default
+procedural sky. Now the material's params are copied into a
+sky shader (ResoniteSky.gdshader, approximation): panorama
+texture (_MainTex/_Tex) if present, else gradient from
+_SkyTint/_GroundColor/_Exposure. Changes log as [Skybox].
+Ambient SH2 is still not applied. Sky geometry in the world
+(projection360 spheres) still renders as geometry; if both
+appear, that is the next thing to reconcile.
+
+### Verification
+
+- Harness: 47 checks, 0 failures (3 new RECTCLIP inference
+  checks).
+- Full project builds on Lantern VM against the local Resonite
+  install's Renderite references: 0 errors, 5 pre-existing
+  warnings. First time the full build was VM-verifiable.
+- ResoniteSky + UI shaders with RECTCLIP compile in a scratch
+  Godot project, sky renders through WorldEnvironment, no
+  shader errors. Forward+ and in-game behavior remain
+  Zach-verified.

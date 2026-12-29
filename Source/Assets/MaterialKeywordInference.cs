@@ -96,6 +96,13 @@ public static class MaterialKeywordInference
                 if (HasTex("_MaskTex"))
                     defines.Add(cutout ? "_MASK_TEXTURE_CLIP" : "_MASK_TEXTURE_MUL");
                 if (cutout) defines.Add("ALPHACLIP");
+                // UIX rect clipping: DoRectClip is a no-op unless
+                // RECTCLIP is defined, so elements spilled outside
+                // their canvas clip rect. The host sets _Rect (on
+                // the material or, usually, a per-renderer property
+                // block) exactly when clipping applies, so presence
+                // is the signal. See MATERIALS.md.
+                if (HasVal("_Rect")) defines.Add("RECTCLIP");
                 break;
 
             case "PBSMetallic":
@@ -119,6 +126,10 @@ public static class MaterialKeywordInference
                 // default the mod's keywords used to confirm.
                 defines.Add("MSDF");
                 if (outline) defines.Add("OUTLINE");
+                // UI_TextUnlit carries the same rect clip as
+                // UI_Unlit; TextUnlit has no clip code, and an
+                // unused define there is harmless.
+                if (HasVal("_Rect")) defines.Add("RECTCLIP");
                 break;
 
             case "UnlitDistanceLerp":

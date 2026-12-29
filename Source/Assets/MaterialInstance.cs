@@ -21,6 +21,13 @@ public class MaterialInstance
 {
     public Rid MaterialRid = RenderingServer.MaterialCreate();
 
+    // Fired whenever params, textures, shader, variant or inferred
+    // defines change. Override materials (property blocks) and the
+    // skybox applier subscribe so they can refresh in place.
+    public event System.Action Changed = () => { };
+    public string[] Defines => _defines;
+    public System.Collections.Generic.IReadOnlyDictionary<StringName, Variant> ParamCache => _paramCache;
+
     public MaterialRenderType Type
     {
         get;
@@ -127,6 +134,7 @@ public class MaterialInstance
         if (str == "_OutlineColor" && value.VariantType == global::Godot.Variant.Type.Vector4 && value.AsVector4().W > 0f)
             _outline = true;
         RefreshInferredDefines();
+        Changed.Invoke();
     }
 
     public void SetTexture(int id, TextureEntry entry)
@@ -140,15 +148,40 @@ public class MaterialInstance
         _textureCache[id] = entry;
         if (entry is not null) entry.FlagsChanged += EntryOnFlagsChanged;
         RefreshInferredDefines();
+        Changed.Invoke();
     }
-    private void ApplyTexture(int id, TextureEntry entry)
+    private void ApplyTexture(int id, TextureEntry entry) =>
+        ApplyTextureTo(MaterialRid, id, entry);
+
+    public static void ApplyTextureTo(Rid materialRid, int id, TextureEntry entry)
     {
         var str = MaterialManager.PropertyIdMap[id].ToString();
         var rid = entry?.Rid ?? new Rid();
-        RenderingServer.MaterialSetParam(MaterialRid, $"{str}_Nearest", rid);
-        RenderingServer.MaterialSetParam(MaterialRid, $"{str}_Linear", rid);
-        RenderingServer.MaterialSetParam(MaterialRid, $"{str}_Anisotropic", rid);
-        RenderingServer.MaterialSetParam(MaterialRid, $"{str}_Flags", entry is not null ? ((int)entry.Flags) : 0);
+        RenderingServer.MaterialSetParam(materialRid, $"{str}_Nearest", rid);
+        RenderingServer.MaterialSetParam(materialRid, $"{str}_Linear", rid);
+        RenderingServer.MaterialSetParam(materialRid, $"{str}_Anisotropic", rid);
+        RenderingServer.MaterialSetParam(materialRid, $"{str}_Flags", entry is not null ? ((int)entry.Flags) : 0);
+    }
+
+    // Materialize this material onto another RID (property-block
+    // override), with extra feature defines the block implies
+    // (e.g. RECTCLIP when the block carries _Rect). Caller applies
+    // block params afterwards so they win.
+    // Returns the defines key used, so the caller can Return() the
+    // previous shader variant reference instead of leaking a user
+    // count on every refresh.
+    public string ApplyTo(Rid targetRid, string[] extraDefines)
+    {
+        var defines = extraDefines is { Length: > 0 }
+            ? _defines.Concat(extraDefines).Distinct().OrderBy(d => d, System.StringComparer.Ordinal).ToArray()
+            : _defines;
+        if (Shader is not null)
+            RenderingServer.MaterialSetShader(targetRid, Shader.GetShader(Variant, defines));
+        foreach (var (name, value) in _paramCache)
+            RenderingServer.MaterialSetParam(targetRid, name, value);
+        foreach (var (id, entry) in _textureCache)
+            ApplyTextureTo(targetRid, id, entry);
+        return string.Join(",", defines);
     }
     private void EntryOnFlagsChanged(TextureEntry obj)
     {
@@ -210,6 +243,7 @@ public class MaterialInstance
             ReapplyParams();
             UpdateBlendMode();
             RefreshInferredDefines();
+            Changed.Invoke();
         }
     }
     public bool Instantiated;
@@ -224,10 +258,11 @@ public class MaterialInstance
         var newVariant = (Variant & (~mask)) | (value & mask);
         if (oldVariant == newVariant) return;
         Variant = newVariant;
-        if (Shader is null) return;
+        if (Shader is null) { Changed.Invoke(); return; }
         RenderingServer.MaterialSetShader(MaterialRid, Shader.GetShader(Variant, _defines));
         Shader.Return(oldVariant, _definesKey);
         ReapplyParams();
+        Changed.Invoke();
     }
 
     //TODO: apparently frooxengine just doesn't remove materials? uhhhhhhh?

@@ -23,6 +23,9 @@ public class MeshInstance : AssetSceneInstance
         }
     }
     public MaterialInstance[] Materials = [];
+    // Per-slot property blocks, parallel to Materials (Unity:
+    // SetPropertyBlock(block, slot)). Null entry = no override.
+    public MaterialPropertyBlockInstance[] PropertyBlocks = [];
 
     public void UpdateMaterials()
     {
@@ -31,7 +34,12 @@ public class MeshInstance : AssetSceneInstance
         for (var i = 0; i < matCount; i++)
         {
             var mat = Materials.ElementAtOrDefault(i);
-            RenderingServer.InstanceSetSurfaceOverrideMaterial(InstanceRid, i, mat?.MaterialRid ?? new Rid());
+            var block = PropertyBlocks.ElementAtOrDefault(i);
+            var rid = mat is null
+                ? new Rid()
+                : RendererManager.Instance.AssetManager.MaterialManager
+                    .GetEffectiveMaterialRid(mat, block);
+            RenderingServer.InstanceSetSurfaceOverrideMaterial(InstanceRid, i, rid);
         }
     }
     public RenderingServer.ShadowCastingSetting ShadowCasting

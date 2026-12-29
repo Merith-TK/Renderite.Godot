@@ -15,6 +15,9 @@ public partial class RenderSpace : Node3D
     public int Id;
     public bool IsActive;
     public bool IsOverlay;
+    public bool IsPrivate;
+    public bool ViewPositionIsExternal;
+    public int SkyboxMaterialAssetId = -1;
     public Vector3 RootPosition;
     public Quaternion RootRotation;
     public Vector3 RootScale;
@@ -37,25 +40,34 @@ public partial class RenderSpace : Node3D
         Lights = new SceneInstanceList<LightInstance>(this);
     }
 
+    // Overlay spaces (dashboard / local UI) are positioned against
+    // the head output, not the world space root. The Unity
+    // reference (Renderite.Unity RenderSpace.UpdateOverlayPositioning,
+    // called with activeOutput.transform) is:
+    //   root.position   = reference.position - RootPosition
+    //   root.rotation   = reference.rotation * RootRotation
+    //   root.localScale = reference.localScale
+    // The old code here passed the active world space's root
+    // transform as reference, which parked the dashboard in world
+    // space instead of attaching it to the view. RootPosition /
+    // RootRotation are already in Godot coordinates; the reference
+    // is the head output's global transform.
     public void UpdateOverlayPositioning(Transform3D referenceTransform)
     {
-        if (IsOverlay)
-        {
-            //Transform = referenceNode.GlobalTransform * TransformHelpers.TransformFromTR(-RootPosition, RootRotation);
-            Transform = referenceTransform * RootTransform.AffineInverse();
-            //TODO: is this correct?
-            /*
-            transform.position = referenceTransform.position - this.RootPosition;
-            transform.rotation = referenceTransform.rotation * this.RootRotation;
-            transform.localScale = referenceTransform.localScale;
-            */
-        }
+        if (!IsOverlay) return;
+        var rotation = referenceTransform.Basis.GetRotationQuaternion() * RootRotation;
+        var scale = referenceTransform.Basis.Scale;
+        Transform = new Transform3D(new Basis(rotation).Scaled(scale),
+            referenceTransform.Origin - RootPosition);
     }
 
     public void HandleUpdate(RenderSpaceUpdate data)
     {
         IsActive = data.isActive;
         IsOverlay = data.isOverlay;
+        IsPrivate = data.isPrivate;
+        ViewPositionIsExternal = data.viewPositionIsExternal;
+        SkyboxMaterialAssetId = data.skyboxMaterialAssetId;
 
         if (IsActive != _lastActive)
         {
@@ -284,15 +296,18 @@ public partial class RenderSpace : Node3D
                     //RenderingServer.InstanceSetSurfaceOverrideMaterial(mesh.InstanceRid, i, mat?.MaterialRid ?? new Rid());
                 }
                 mesh.Materials = matArray;
-                mesh.UpdateMaterials();
                 if (meshState.materialPropertyBlockCount >= 0)
                 {
+                    var blockArray = new MaterialPropertyBlockInstance[meshState.materialPropertyBlockCount];
                     for (var i = 0; i < meshState.materialPropertyBlockCount; i++)
                     {
-                        var matId = materials[materialsIndex++];
-                        //TODO: same thing for property blocks
+                        var blockId = materials[materialsIndex++];
+                        blockArray[i] = RendererManager.Instance.AssetManager.MaterialManager
+                            .PropertyBlocks.GetValueOrDefault(blockId);
                     }
+                    mesh.PropertyBlocks = blockArray;
                 }
+                mesh.UpdateMaterials();
             }
         }
     }

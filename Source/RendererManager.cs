@@ -25,6 +25,15 @@ public partial class RendererManager : Node
 
     public Dictionary<int, RenderSpace> Spaces = new();
     public AssetManager AssetManager = new();
+
+    // Skybox application (see MATERIALS.md): host sends
+    // skyboxMaterialAssetId on the active non-overlay space; Unity
+    // assigns that material to RenderSettings.skybox. Godot needs a
+    // sky-shader material, so params are copied into ResoniteSky.
+    private WorldEnvironment _worldEnvironment;
+    private ShaderMaterial _skyMaterial;
+    private MaterialInstance _skySource;
+    private readonly Dictionary<int, string> _loggedSpaceStates = new();
     private RendererInitData _initData;
     private bool _initReceived;
     private bool _initFinalized;
@@ -41,6 +50,7 @@ public partial class RendererManager : Node
     {
         base._Ready();
         Instance = this;
+        _worldEnvironment = GetNodeOrNull<WorldEnvironment>("../WorldEnvironment");
         var args = OS.GetCmdlineArgs();
 
         GD.Print("Starting...");
@@ -161,7 +171,6 @@ public partial class RendererManager : Node
         }
 
         RenderSpace activeRenderSpace = null;
-        RenderSpace activeOverlayRenderSpace = null;
         foreach (var spaceData in submitData.renderSpaces)
         {
             if (!Spaces.TryGetValue(spaceData.id, out var renderSpace))
@@ -175,25 +184,86 @@ public partial class RendererManager : Node
             }
 
             renderSpace.HandleUpdate(spaceData);
+            // Evidence log for the spaces model: one line per state
+            // change, not per frame.
+            var stateKey = $"{renderSpace.IsActive}/{renderSpace.IsOverlay}/" +
+                           $"{renderSpace.IsPrivate}/{renderSpace.SkyboxMaterialAssetId}";
+            if (_loggedSpaceStates.GetValueOrDefault(spaceData.id) != stateKey)
+            {
+                _loggedSpaceStates[spaceData.id] = stateKey;
+                GD.Print($"[RenderSpace] id={spaceData.id} active={renderSpace.IsActive} " +
+                         $"overlay={renderSpace.IsOverlay} private={renderSpace.IsPrivate} " +
+                         $"skyboxMaterial={renderSpace.SkyboxMaterialAssetId}");
+            }
             if (renderSpace.IsActive && !renderSpace.IsOverlay)
                 activeRenderSpace = activeRenderSpace == null
                     ? renderSpace
                     : throw new Exception("Multiple spaces are set to active");
-            if (renderSpace.IsActive && renderSpace.IsOverlay)
-            {
-                activeOverlayRenderSpace = renderSpace;
-            }
         }
 
         if (activeRenderSpace is not null)
         {
-            if (activeOverlayRenderSpace is not null)
-                activeOverlayRenderSpace.UpdateOverlayPositioning(activeRenderSpace.RootTransform);
             HeadOutputManager.Instance.Handle(submitData, activeRenderSpace);
+            // Every active overlay positions against the head
+            // output (Unity reference), not the world root, and not
+            // just the last one seen.
+            foreach (var space in Spaces.Values)
+                if (space.IsActive && space.IsOverlay)
+                    space.UpdateOverlayPositioning(HeadOutputManager.Instance.GlobalTransform);
+            ApplySkybox(activeRenderSpace);
         }
 
         if (submitData.outputState is not null)
             InputManager.Instance.Handle(submitData.outputState);
+    }
+
+    private void ApplySkybox(RenderSpace activeSpace)
+    {
+        if (_worldEnvironment is null) return;
+        var material = activeSpace.SkyboxMaterialAssetId >= 0
+            ? AssetManager.MaterialManager.Materials.GetValueOrDefault(activeSpace.SkyboxMaterialAssetId)
+            : null;
+        if (material == _skySource) return;
+        if (_skySource is not null) _skySource.Changed -= RefreshSkyParams;
+        _skySource = material;
+        if (_skySource is not null) _skySource.Changed += RefreshSkyParams;
+
+        _worldEnvironment.Environment ??= new global::Godot.Environment();
+        var env = _worldEnvironment.Environment;
+        env.BackgroundMode = global::Godot.Environment.BGMode.Sky;
+        env.Sky ??= new Sky();
+        if (_skyMaterial is null)
+        {
+            _skyMaterial = new ShaderMaterial
+            {
+                Shader = ResourceLoader.Load<Shader>("res://Resources/Shaders/ResoniteSky.gdshader"),
+            };
+        }
+        env.Sky.SkyMaterial = _skyMaterial;
+        GD.Print($"[Skybox] space={activeSpace.Id} materialAsset={activeSpace.SkyboxMaterialAssetId} " +
+                 $"shader={material?.Shader?.OriginalName ?? material?.Shader?.Name ?? "none"}");
+        RefreshSkyParams();
+    }
+
+    private void RefreshSkyParams()
+    {
+        if (_skyMaterial is null) return;
+        var hasPanorama = false;
+        if (_skySource is not null)
+        {
+            foreach (var (name, value) in _skySource.ParamCache)
+                _skyMaterial.SetShaderParameter(name, value);
+            foreach (var (id, entry) in _skySource._textureCache)
+            {
+                if (entry is null) continue;
+                var propName = MaterialManager.PropertyIdMap[id].ToString();
+                if (propName is not ("_MainTex" or "_Tex")) continue;
+                var tex = new Texture2Drd { TextureRdRid = entry.Rid };
+                _skyMaterial.SetShaderParameter(propName, tex);
+                hasPanorama = true;
+            }
+        }
+        _skyMaterial.SetShaderParameter("_HasPanorama", hasPanorama ? 1f : 0f);
     }
 
     private void HandleRenderCommand(RendererCommand command, int size)

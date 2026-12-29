@@ -42,6 +42,66 @@ public class MaterialManager
     public Dictionary<string, ShaderInstance> Shaders = new();
     public Dictionary<int, ShaderInstance> ShaderMap = new();
     public Dictionary<int, MaterialInstance> Materials = new();
+    public Dictionary<int, MaterialPropertyBlockInstance> PropertyBlocks = new();
+
+    // Godot has no material property blocks. Unity applies a block
+    // per renderer material slot (SetPropertyBlock(block, slot));
+    // here each (material, block) pair materializes one override
+    // material RID: base params first, block params on top. The RID
+    // is refreshed in place when either side changes, so mesh
+    // instances never need rebinding. UIX _Rect clip, tint and
+    // alpha overrides ride this path; discarding blocks (the old
+    // behavior) is why UIX elements did not cull to their clip
+    // rect. See MATERIALS.md.
+    private class OverrideMaterial
+    {
+        public Rid Rid = RenderingServer.MaterialCreate();
+        public ShaderInstance LastShader;
+        public ShaderVariant LastVariant;
+        public string LastDefinesKey;
+    }
+    private readonly Dictionary<(MaterialInstance, MaterialPropertyBlockInstance), OverrideMaterial> _overrides = new();
+    private readonly HashSet<string> _loggedBlockProperties = new();
+
+    public Rid GetEffectiveMaterialRid(MaterialInstance material, MaterialPropertyBlockInstance block)
+    {
+        if (material is null) return new Rid();
+        if (block is null) return material.MaterialRid;
+        var key = (material, block);
+        if (!_overrides.TryGetValue(key, out var entry))
+        {
+            entry = new OverrideMaterial();
+            _overrides[key] = entry;
+            void Refresh() => RefreshOverride(material, block, entry);
+            material.Changed += Refresh;
+            block.Changed += Refresh;
+            Refresh();
+        }
+        return entry.Rid;
+    }
+
+    private void RefreshOverride(MaterialInstance material, MaterialPropertyBlockInstance block, OverrideMaterial entry)
+    {
+        // Block-carried _Rect implies RECTCLIP even when the base
+        // material never saw _Rect (the usual UIX shape).
+        var extra = block.HasValue("_Rect") ? new[] { "RECTCLIP" } : Array.Empty<string>();
+        if (entry.LastShader is not null)
+            entry.LastShader.Return(entry.LastVariant, entry.LastDefinesKey);
+        entry.LastDefinesKey = material.ApplyTo(entry.Rid, extra);
+        entry.LastShader = material.Shader;
+        entry.LastVariant = material.Variant;
+        foreach (var (name, value) in block.Values)
+            RenderingServer.MaterialSetParam(entry.Rid, name, value);
+        foreach (var (id, texture) in block.Textures)
+            MaterialInstance.ApplyTextureTo(entry.Rid, id, texture);
+    }
+
+    public void Handle(UnloadMaterialPropertyBlock command)
+    {
+        // Overrides referencing the block keep their last params;
+        // the host unloads only once renderers stop referencing it.
+        PropertyBlocks.Remove(command.assetId);
+    }
     
     public void Handle(ShaderUpload command)
     {
@@ -132,6 +192,7 @@ public class MaterialManager
         MaterialPropertyBlockAsset target2 = (MaterialPropertyBlockAsset) null;
         */
         MaterialInstance materialTarget = null;
+        MaterialPropertyBlockInstance blockTarget = null;
         var isMaterialPropertyBlock = false;
         var updateCount = 0;
         bool? instanceChanged = null;
@@ -149,8 +210,12 @@ public class MaterialManager
                 if (isMaterialPropertyBlock)
                 {
                     instanceChanged = true;
-                    //target2 = this.PropertyBlocks.GetAsset(update.propertyID);
-                    //nullable1 = new bool?(target2.EnsureInstance());
+                    if (!PropertyBlocks.TryGetValue(update.propertyID, out var block))
+                    {
+                        block = new MaterialPropertyBlockInstance();
+                        PropertyBlocks.Add(update.propertyID, block);
+                    }
+                    blockTarget = block;
                 }
                 else
                 {
@@ -165,29 +230,37 @@ public class MaterialManager
             }
             else if (isMaterialPropertyBlock)
             {
-                //TODO
+                // Property blocks were read and discarded here; that
+                // dropped UIX _Rect clip and per-renderer tint/alpha
+                // overrides. Store them now; mesh slots apply them
+                // through GetEffectiveMaterialRid. instanceChanged
+                // stays true, matching the Unity renderer: changing
+                // block values alone does not notify renderers, so
+                // the host must resubmit assignments.
                 instanceChanged = true;
-                //bool? nullable2 = nullable1;
-                //nullable1 = this.HandlePropertyBlockUpdate(ref reader, ref update, target2) ? new bool?(true) : nullable2;
+                var blockName = PropertyIdMap[update.propertyID].ToString();
+                if (_loggedBlockProperties.Add(blockName))
+                    GD.Print($"[PropertyBlock] first seen property {blockName} ({update.updateType})");
                 switch (update.updateType)
                 {
                     case MaterialPropertyUpdateType.SetFloat:
-                        reader.ReadFloat();
+                        blockTarget?.SetValue(blockName, reader.ReadFloat());
                         break;
                     case MaterialPropertyUpdateType.SetFloat4:
-                        reader.ReadVector();
+                        blockTarget?.SetValue(blockName, reader.ReadVector());
                         break;
                     case MaterialPropertyUpdateType.SetFloat4x4:
-                        reader.ReadMatrix();
+                        blockTarget?.SetValue(blockName, reader.ReadMatrix());
                         break;
                     case MaterialPropertyUpdateType.SetFloatArray:
-                        reader.AccessFloatArray();
+                        blockTarget?.SetValue(blockName, reader.AccessFloatArray().ToArray());
                         break;
                     case MaterialPropertyUpdateType.SetFloat4Array:
-                        reader.AccessVectorArray();
+                        blockTarget?.SetValue(blockName, reader.AccessVectorArray().ToArray());
                         break;
                     case MaterialPropertyUpdateType.SetTexture:
-                        reader.ReadInt();
+                        blockTarget?.SetTexture(update.propertyID,
+                            RendererManager.Instance.AssetManager.TextureManager.Texture2Ds.GetValueOrDefault(reader.ReadInt()));
                         break;
                 }
             }
