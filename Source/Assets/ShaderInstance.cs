@@ -102,8 +102,9 @@ public class ShaderInstance
     {
         public Rid Rid => Shader.GetRid();
         public readonly Shader Shader = new();
-        public int Users;
     }
+    //they're kept even when no material uses them anymore. while a world loads the same ones are needed again and again, and
+    //making one takes several milliseconds
     private readonly Dictionary<ShaderVariant, InternalShader> _shaderMap = new();
     static ShaderInstance() => GlobalLighting.Initialize();
     /// <summary>
@@ -240,30 +241,16 @@ public class ShaderInstance
     private string _particleShader;
 
     //the shaders for particles are made on the main thread, all others on the one for materials
-    public void Return(ShaderVariant variant)
-    {
-        lock (_shaderMap)
-        {
-            if (!_shaderMap.TryGetValue(variant, out var value)) return;
-            value.Users--;
-            //particle systems come and go all the time, making their shader again would take too long
-            if (value.Users <= 0 && (variant & ShaderVariant.ParticlesMask) == 0) _shaderMap.Remove(variant);
-        }
-    }
     public Rid GetShader(ShaderVariant variant)
     {
         InternalShader value;
         lock (_shaderMap)
             if (_shaderMap.TryGetValue(variant, out value))
-            {
-                value.Users++;
                 return value.Rid;
-            }
         value = CreateShader(variant);
         lock (_shaderMap)
         {
             if (!_shaderMap.TryAdd(variant, value)) value = _shaderMap[variant];
-            value.Users++;
             return value.Rid;
         }
     }

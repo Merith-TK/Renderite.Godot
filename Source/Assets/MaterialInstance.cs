@@ -390,15 +390,10 @@ public class MaterialInstance
             if (field == value) return;
             lock (_variantLock)
             {
-                var old = field;
-                var oldVariant = Variant;
                 field = value;
                 UseBlendMode = false;
                 Variant = WithSplatMark(Variant);
-                SetShaderRid(field?.GetShader(Variant) ?? new Rid());
-                old?.Return(oldVariant); //after the materials stopped using it
-                UpdateInvisibleShader();
-                UpdateParticleShaders();
+                if (!_updating) ApplyShader();
             }
             //the new shader can declare different properties as colors
             _ = field?.ColorUniforms;
@@ -469,16 +464,50 @@ public class MaterialInstance
             //GD.Print($"Changing shader variant. Old: {oldVariant:X} New: {newVariant:X}");
             Variant = newVariant;
             if (Shader is null) return;
-            SetShaderRid(Shader.GetShader(Variant));
-            Shader.Return(oldVariant);
-            UpdateInvisibleShader();
-            UpdateParticleShaders();
+            if (!_updating) ApplyShader();
             changesDepth = ((oldVariant ^ newVariant) & ShaderVariant.ZWriteMask) != 0;
         }
         if (changesDepth) ShaderChanged?.Invoke(this);
     }
     //never on the main thread, because whoever holds it can wait for that
     private readonly object _variantLock = new();
+
+    /// <summary>
+    /// The host sends the shader, blend mode, culling etc. one after the other. Between this and EndUpdate they're only collected,
+    /// so that only the shader for all of them is made, not one after every change. Not on the main thread
+    /// </summary>
+    public void BeginUpdate()
+    {
+        lock (_variantLock) _updating = true;
+    }
+    public void EndUpdate()
+    {
+        lock (_variantLock)
+        {
+            _updating = false;
+            ApplyShader();
+        }
+    }
+    private bool _updating;
+    /// <summary>
+    /// Makes the materials use the shader for the current Variant. Only while holding _variantLock
+    /// </summary>
+    private void ApplyShader()
+    {
+        var next = (Shader, Variant);
+        if (next != _applied && (Shader ?? _applied.shader) is not null)
+        {
+            SetShaderRid(Shader?.GetShader(Variant) ?? new Rid());
+            lock (_particleShaders) _applied = next;
+            UpdateParticleShaders();
+        }
+        UpdateInvisibleShader();
+    }
+    /// <summary>
+    /// What the materials use, Shader and Variant can be ahead of it (see BeginUpdate). Changed while holding _particleShaders, since
+    /// the main thread reads it for particles
+    /// </summary>
+    private (ShaderInstance shader, ShaderVariant variant) _applied;
 
     /// <summary>
     /// Has to be called after SplatMarks.Enabled changed, not on the main thread
@@ -507,7 +536,6 @@ public class MaterialInstance
         var shader = Mask.Type is NestedMaskType.Start ? Shader : null;
         var variant = Variant | ShaderVariant.ColorMaskNone;
         if (shader == _invisibleShader && (shader is null || variant == _invisibleVariant)) return;
-        var (oldShader, oldVariant) = (_invisibleShader, _invisibleVariant);
         (_invisibleShader, _invisibleVariant) = (shader, variant);
         var rid = shader?.GetShader(variant) ?? new Rid();
         lock (_lock)
@@ -515,7 +543,6 @@ public class MaterialInstance
             _invisibleShaderRid = rid;
             foreach (var material in _copies.Where(i => i.Invisible).SelectMany(i => i.Passes)) RenderingServer.MaterialSetShader(material, rid);
         }
-        oldShader?.Return(oldVariant);
     }
     private ShaderInstance _invisibleShader;
     private ShaderVariant _invisibleVariant;
@@ -532,7 +559,7 @@ public class MaterialInstance
     }
     private void UpdateParticleShader(ShaderVariant kind)
     {
-        var (shader, variant) = kind is ShaderVariant.Sky ? (Shader is { HasSkyVersion: true } ? Shader : null, kind) : (Shader, Variant | kind);
+        var (shader, variant) = kind is ShaderVariant.Sky ? (_applied.shader is { HasSkyVersion: true } ? _applied.shader : null, kind) : (_applied.shader, _applied.variant | kind);
         var old = _particleShaders.GetValueOrDefault(kind);
         if (shader == old.shader && (shader is null || variant == old.variant)) return;
         var rid = shader?.GetShader(variant) ?? new Rid();
@@ -541,7 +568,6 @@ public class MaterialInstance
             _particleShaders[kind] = (shader, variant, rid);
             foreach (var material in _copies.Where(i => i.Particles == kind).SelectMany(i => i.Passes)) RenderingServer.MaterialSetShader(material, rid);
         }
-        old.shader?.Return(old.variant);
     }
 
     /// <summary>
@@ -635,7 +661,7 @@ public class MaterialInstance
     {
         if (!ReleaseCopy(null, false, kind)) return;
         lock (_particleShaders)
-            if (_particleShaders.TryRemove(kind, out var old)) old.shader?.Return(old.variant);
+            _particleShaders.TryRemove(kind, out _);
     }
     private bool ReleaseCopy(PropertyBlock block, bool invisible, ShaderVariant particles, ProbeSet probes = null)
     {
@@ -757,7 +783,7 @@ public class MaterialInstance
         foreach (var material in _copies.SelectMany(i => i.Passes)) RenderingServer.FreeRid(material);
         _copies.Clear();
         lock (_particleShaders)
-            if (_particleShaders.TryRemove(ShaderVariant.Sky, out var sky)) sky.shader?.Return(sky.variant); //see ReleaseSky
+            _particleShaders.TryRemove(ShaderVariant.Sky, out _); //see ReleaseSky
         //_paramCache.Clear();
         foreach (var entry in _textureCache.Values)
             if (entry is not null) entry.FlagsChanged -= EntryOnFlagsChanged;
