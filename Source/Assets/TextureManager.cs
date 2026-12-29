@@ -138,7 +138,7 @@ public class TextureManager
         {
             entry = new TextureEntry
             {
-                Rid = RenderingServer.Texture2DCreate(Image.CreateEmpty(4,4,false,Image.Format.Rgb8)),
+                Rid = SafeCalls.CreateTexture(Image.CreateEmpty(4,4,false,Image.Format.Rgb8)),
             };
             Texture2Ds[index] = entry;
         }
@@ -201,7 +201,7 @@ public class TextureManager
             image = Image.CreateEmpty(entry.Width, entry.Height, false, Image.Format.Dxt1);
         }
         
-        var tempRid = RenderingServer.Texture2DCreate(image);
+        var tempRid = SafeCalls.CreateTexture(image);
         RenderingServer.TextureReplace(entry.Rid, tempRid);
         RenderingServer.FreeRid(tempRid);
         
@@ -219,9 +219,9 @@ public class TextureManager
     }
 
     public static Rid CreateCubemap(IEnumerable<Image> faces) =>
-        RenderingServer.Texture2DLayeredCreate(new global::Godot.Collections.Array<Image>(faces), RenderingServer.TextureLayeredType.Cubemap);
+        SafeCalls.CreateCubemap(new global::Godot.Collections.Array<Image>(faces));
     public static Rid CreateTexture3D(IReadOnlyList<Image> slices) =>
-        RenderingServer.Texture3DCreate(slices[0].GetFormat(), slices[0].GetWidth(), slices[0].GetHeight(), slices.Count, false, new global::Godot.Collections.Array<Image>(slices));
+        SafeCalls.CreateTexture3D(slices[0].GetFormat(), slices[0].GetWidth(), slices[0].GetHeight(), new global::Godot.Collections.Array<Image>(slices));
 
     //materials keep using the entry's rid, so it exists before the data arrives
     public static TextureEntry CreateCubemapEntry() =>

@@ -12,6 +12,11 @@ namespace Renderite.Godot.Source.Cameras;
 /// </summary>
 public class BlitToDisplayInstance : SceneInstance
 {
+    private static readonly StringName FlipUName = "flip_u";
+    private static readonly StringName FlipVName = "flip_v";
+    private static readonly StringName IsLinearName = "is_linear";
+    private static readonly StringName PictureName = "picture";
+
     private const string ShaderCode = """
         shader_type canvas_item;
         render_mode unshaded;
@@ -64,10 +69,10 @@ public class BlitToDisplayInstance : SceneInstance
         var size = _layer.GetViewport().GetVisibleRect().Size;
         var textureSize = new Vector2(Mathf.Max(texture.Width, 1), Mathf.Max(texture.Height, 1));
         //render textures are the right way up here, all others start at the bottom
-        RenderingServer.MaterialSetParam(_material, "flip_u", _state.flipHorizontally != texture.Flags.HasFlag(TextureFlags.FlipU));
-        RenderingServer.MaterialSetParam(_material, "flip_v", _state.flipVertically == texture.Flags.HasFlag(TextureFlags.FlipV));
-        RenderingServer.MaterialSetParam(_material, "is_linear", texture is RenderTextureEntry || (texture.Flags & TextureFlags.Profile) is TextureFlags.ProfileLinear);
-        RenderingServer.MaterialSetParam(_material, "picture", texture.Rid);
+        RenderingServer.MaterialSetParam(_material, FlipUName, _state.flipHorizontally != texture.Flags.HasFlag(TextureFlags.FlipU));
+        RenderingServer.MaterialSetParam(_material, FlipVName, _state.flipVertically == texture.Flags.HasFlag(TextureFlags.FlipV));
+        RenderingServer.MaterialSetParam(_material, IsLinearName, texture is RenderTextureEntry || (texture.Flags & TextureFlags.Profile) is TextureFlags.ProfileLinear);
+        RenderingServer.MaterialSetParam(_material, PictureName, texture.Rid);
         //unity uses the sRGB value as if it was linear
         var background = _state.backgroundColor.ToGodotColor().LinearToSrgb() with { A = 1f };
         if (_drawn == (size, textureSize, background)) return;

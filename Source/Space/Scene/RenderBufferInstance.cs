@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Renderite.Shared;
+using Renderite.Godot.Source.Helpers;
 
 namespace Renderite.Godot.Source.Scene;
 
@@ -155,7 +156,7 @@ public abstract class PointBufferInstance : RenderBufferInstance<PointData>
                 surface["index_data"] = data;
                 surface.Remove("lods");
             }
-            RenderingServer.MeshAddSurface(result, surface);
+            SafeCalls.AddSurface(result, surface);
         }
         return result;
     }
@@ -205,7 +206,7 @@ public class BillboardBufferInstance : PointBufferInstance
             arrays[(int)Mesh.ArrayType.TexUV] = new Vector2[] { new(0, 1), new(1, 1), new(1, 0), new(0, 0) };
             arrays[(int)Mesh.ArrayType.Index] = new[] { 0, 1, 2, 0, 2, 3 };
             var mesh = RenderingServer.MeshCreate();
-            RenderingServer.MeshAddSurfaceFromArrays(mesh, RenderingServer.PrimitiveType.Triangles, arrays);
+            SafeCalls.AddSurface(mesh, RenderingServer.PrimitiveType.Triangles, arrays);
             _quad = mesh;
             return mesh;
         }
@@ -302,7 +303,7 @@ public class TrailBufferInstance : RenderBufferInstance<TrailData>
             _capacity = data.Capacity;
             _mirrored = Mirrored;
             RenderingServer.MeshClear(_mesh);
-            RenderingServer.MeshAddSurfaceFromArrays(_mesh, RenderingServer.PrimitiveType.Triangles, CreateArrays(_capacity, _mirrored), null, null, Format);
+            SafeCalls.AddSurface(_mesh, RenderingServer.PrimitiveType.Triangles, CreateArrays(_capacity, _mirrored), Format);
             RenderingServer.InstanceSetBase(InstanceRid, _mesh);
         }
         data.Measure(Base.GlobalTransform.Basis);

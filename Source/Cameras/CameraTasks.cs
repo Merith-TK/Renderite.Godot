@@ -143,6 +143,10 @@ public static class CameraTasks
 /// </summary>
 public sealed class TaskPicture : ILodCamera
 {
+    private static readonly StringName HasBackgroundName = "has_background";
+    private static readonly StringName BackgroundName = "background";
+    private static readonly StringName RotationName = "rotation";
+
     private const string FlatShader = """
         shader_type canvas_item;
         render_mode unshaded, blend_disabled;
@@ -294,10 +298,10 @@ public sealed class TaskPicture : ILodCamera
             RenderingServer.ViewportSetScreenSpaceAA(_viewports[i], parameters.postProcessing ? RenderingServer.ViewportScreenSpaceAA.Smaa : RenderingServer.ViewportScreenSpaceAA.Disabled);
             RenderingServer.ViewportSetUpdateMode(_viewports[i], RenderingServer.ViewportUpdateMode.Once);
         }
-        RenderingServer.MaterialSetParam(_material, "has_background", !isSky);
+        RenderingServer.MaterialSetParam(_material, HasBackgroundName, !isSky);
         var color = parameters.clearMode is CameraClearMode.Color ? parameters.clearColor : default;
-        RenderingServer.MaterialSetParam(_material, "background", color.ToLinearBackground());
-        RenderingServer.MaterialSetParam(_material, "rotation", transform.Basis);
+        RenderingServer.MaterialSetParam(_material, BackgroundName, color.ToLinearBackground());
+        RenderingServer.MaterialSetParam(_material, RotationName, transform.Basis);
         RenderingServer.ViewportSetUpdateMode(_output, RenderingServer.ViewportUpdateMode.Once);
     }
 

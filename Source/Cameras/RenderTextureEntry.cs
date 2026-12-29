@@ -32,6 +32,9 @@ public record struct CameraTarget(bool Transparent, Rect2 Rect, float Depth = 0f
 /// </summary>
 public class RenderTextureEntry : TextureEntry
 {
+    private static readonly StringName PictureName = "picture";
+    private static readonly StringName BackgroundName = "background";
+
     private const int ShadowAtlasSize = 2048;
     private const string LayerShader = """
         shader_type canvas_item;
@@ -206,7 +209,7 @@ public class RenderTextureEntry : TextureEntry
                 RenderingServer.ViewportAttachCamera(item.Viewport, item.Camera);
                 RenderingServer.ViewportSetUpdateMode(item.Viewport, RenderingServer.ViewportUpdateMode.Always);
                 item.Material = RenderingServer.MaterialCreate();
-                RenderingServer.MaterialSetParam(item.Material, "picture", RenderingServer.ViewportGetTexture(item.Viewport));
+                RenderingServer.MaterialSetParam(item.Material, PictureName, RenderingServer.ViewportGetTexture(item.Viewport));
                 item.Item = RenderingServer.CanvasItemCreate();
                 RenderingServer.CanvasItemSetParent(item.Item, _canvas);
                 RenderingServer.CanvasItemSetMaterial(item.Item, item.Material);
@@ -217,7 +220,7 @@ public class RenderTextureEntry : TextureEntry
             RenderingServer.ViewportSetSize(item.Viewport, item.Size.X, item.Size.Y);
             Connect(item.Viewport, item);
             RenderingServer.MaterialSetShader(item.Material, GetLayerShader(item.Target.Keeps));
-            RenderingServer.MaterialSetParam(item.Material, "background", item.Target.Background);
+            RenderingServer.MaterialSetParam(item.Material, BackgroundName, item.Target.Background);
             RenderingServer.CanvasItemClear(item.Item);
             RenderingServer.CanvasItemAddRect(item.Item, rect, Colors.White);
             RenderingServer.CanvasItemSetDrawIndex(item.Item, i);
