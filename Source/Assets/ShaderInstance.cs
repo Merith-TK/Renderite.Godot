@@ -104,7 +104,7 @@ public class ShaderInstance
         public readonly Shader Shader = new();
     }
     //they're kept even when no material uses them anymore. while a world loads the same ones are needed again and again, and
-    //making one takes longer than a frame
+    //making one takes several milliseconds
     private readonly Dictionary<ShaderVariant, InternalShader> _shaderMap = new();
     static ShaderInstance() => GlobalLighting.Initialize();
     /// <summary>
