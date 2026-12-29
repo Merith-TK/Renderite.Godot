@@ -60,7 +60,7 @@ An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the
 
 - Machine-specific edits: extra `RenderitePath` Steam-library lines in `Renderite.Godot.csproj`, and `editor/run/main_run_args` changes in `project.godot`.
 - `Resources/Shaders_Unity/` — proprietary Unity shader dumps kept locally as porting reference only.
-- `Renderite/`, `*.csproj.old*`, `addons/debug_draw_3d/libs/~*.dll` (editor lock copies).
+- `Renderite/`, `*.csproj.old*`.
 
 ## Godot gotchas
 

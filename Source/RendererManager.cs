@@ -226,8 +226,6 @@ public partial class RendererManager : Node
             PackerMemoryPool.Instance.Return(_frameData);
             _frameData = null;
         }
-
-        //DebugDraw();
     }
 
     private string _streamedTextureError;
@@ -435,30 +433,5 @@ public partial class RendererManager : Node
     {
         if (_closing) return;
         GD.Print("Exception in messaging system:\n" + ex);
-    }
-
-    private void DebugDraw()
-    {
-        const int textSize = 3;
-        foreach (var (spaceIndex, space) in Spaces)
-        {
-            foreach (var (skinnedMesh, index) in space.SkinnedMeshes.WithIndex())
-            {
-                DebugDraw3D.DrawText(skinnedMesh.Base.GlobalPosition,
-                    $"Space {spaceIndex}\nSkinned Mesh {index}\n{skinnedMesh.Mesh is not null}", textSize);
-                foreach (var bone in skinnedMesh.TrackedBones)
-                {
-                    if (bone.Node is not null)
-                        DebugDraw3D.DrawText(bone.Node.GlobalPosition,
-                            $"Space {spaceIndex}\nSkinned Mesh {index}\nBone {bone.BoneIndex}", textSize);
-                }
-            }
-
-            foreach (var (mesh, index) in space.Meshes.WithIndex())
-            {
-                DebugDraw3D.DrawText(mesh.Base.GlobalPosition,
-                    $"Space {spaceIndex}\nMesh {index}\n{mesh.Mesh is not null}", textSize);
-            }
-        }
     }
 }
