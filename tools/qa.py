@@ -144,7 +144,7 @@ class Godot:
         if found:
             self.host = kernel32.OpenProcess(0x100001, False, int(found[1]))  # SYNCHRONIZE | PROCESS_TERMINATE
 
-    def wait_for_host(self, timeout=60):
+    def wait_for_host(self, timeout=10):
         """It exits after the renderer. Returns the seconds it took, or None if it was stuck and had to be ended."""
         start = time.time()
         if not self.host:
@@ -165,7 +165,7 @@ class Godot:
         if self.process.poll() is None:
             try:
                 self.send("quit", 10)
-                self.process.wait(20 if not self.headset else 60)  # in VR the host takes longer to end
+                self.process.wait(10)  # Resonite can hang here if it's logged in and the account's storage is full
                 clean = True
             except (TimeoutError, RuntimeError, subprocess.TimeoutExpired):
                 # only our own process and its children
