@@ -15,6 +15,9 @@ public partial class RenderSpace : Node3D
     public int Id;
     public bool IsActive;
     public bool IsOverlay;
+    public bool IsPrivate;
+    public bool ViewPositionIsExternal;
+    public int SkyboxMaterialAssetId = -1;
     public Vector3 RootPosition;
     public Quaternion RootRotation;
     public Vector3 RootScale;
@@ -56,6 +59,9 @@ public partial class RenderSpace : Node3D
     {
         IsActive = data.isActive;
         IsOverlay = data.isOverlay;
+        IsPrivate = data.isPrivate;
+        ViewPositionIsExternal = data.viewPositionIsExternal;
+        SkyboxMaterialAssetId = data.skyboxMaterialAssetId;
 
         if (IsActive != _lastActive)
         {
@@ -284,15 +290,18 @@ public partial class RenderSpace : Node3D
                     //RenderingServer.InstanceSetSurfaceOverrideMaterial(mesh.InstanceRid, i, mat?.MaterialRid ?? new Rid());
                 }
                 mesh.Materials = matArray;
-                mesh.UpdateMaterials();
                 if (meshState.materialPropertyBlockCount >= 0)
                 {
+                    var blockArray = new MaterialPropertyBlockInstance[meshState.materialPropertyBlockCount];
                     for (var i = 0; i < meshState.materialPropertyBlockCount; i++)
                     {
-                        var matId = materials[materialsIndex++];
-                        //TODO: same thing for property blocks
+                        var blockId = materials[materialsIndex++];
+                        blockArray[i] = RendererManager.Instance.AssetManager.MaterialManager
+                            .PropertyBlockManager.Registry.GetValueOrDefault(blockId);
                     }
+                    mesh.PropertyBlocks = blockArray;
                 }
+                mesh.UpdateMaterials();
             }
         }
     }

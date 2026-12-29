@@ -1,13 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Text;
 using Godot;
 using Renderite.Godot.Source.SharedMemory;
 using Renderite.Shared;
-using FileAccess = System.IO.FileAccess;
 
 namespace Renderite.Godot.Source;
 
@@ -40,10 +35,13 @@ public class MaterialManager
     ];
 
     public readonly ShaderUploadHandler ShaderUploads = new();
+    public readonly PropertyBlockManager PropertyBlockManager = new();
     public Dictionary<int, MaterialInstance> Materials = new();
-    
+
     public void Handle(ShaderUpload command) => ShaderUploads.Handle(command);
     public void Handle(ShaderUnload command) => ShaderUploads.Handle(command);
+    public void Handle(UnloadMaterialPropertyBlock command) =>
+        PropertyBlockManager.Handle(command);
 
     public void Handle(MaterialPropertyIdRequest request)
     {
@@ -70,6 +68,7 @@ public class MaterialManager
         MaterialPropertyBlockAsset target2 = (MaterialPropertyBlockAsset) null;
         */
         MaterialInstance materialTarget = null;
+        MaterialPropertyBlockInstance blockTarget = null;
         var isMaterialPropertyBlock = false;
         var updateCount = 0;
         bool? instanceChanged = null;
@@ -87,8 +86,7 @@ public class MaterialManager
                 if (isMaterialPropertyBlock)
                 {
                     instanceChanged = true;
-                    //target2 = this.PropertyBlocks.GetAsset(update.propertyID);
-                    //nullable1 = new bool?(target2.EnsureInstance());
+                    blockTarget = PropertyBlockManager.GetOrCreate(update.propertyID);
                 }
                 else
                 {
@@ -103,31 +101,14 @@ public class MaterialManager
             }
             else if (isMaterialPropertyBlock)
             {
-                //TODO
+                // Blocks were once read and discarded, dropping UIX
+                // _Rect clip and per-renderer overrides. Store them;
+                // mesh slots apply them via PropertyBlockManager.
+                // instanceChanged stays true, matching the Unity
+                // renderer: the host must resubmit assignments.
                 instanceChanged = true;
-                //bool? nullable2 = nullable1;
-                //nullable1 = this.HandlePropertyBlockUpdate(ref reader, ref update, target2) ? new bool?(true) : nullable2;
-                switch (update.updateType)
-                {
-                    case MaterialPropertyUpdateType.SetFloat:
-                        reader.ReadFloat();
-                        break;
-                    case MaterialPropertyUpdateType.SetFloat4:
-                        reader.ReadVector();
-                        break;
-                    case MaterialPropertyUpdateType.SetFloat4x4:
-                        reader.ReadMatrix();
-                        break;
-                    case MaterialPropertyUpdateType.SetFloatArray:
-                        reader.AccessFloatArray();
-                        break;
-                    case MaterialPropertyUpdateType.SetFloat4Array:
-                        reader.AccessVectorArray();
-                        break;
-                    case MaterialPropertyUpdateType.SetTexture:
-                        reader.ReadInt();
-                        break;
-                }
+                PropertyBlockManager.ApplyUpdate(blockTarget, update.updateType,
+                    update.propertyID, ref reader);
             }
             else
             {
