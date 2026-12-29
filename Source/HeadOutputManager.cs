@@ -70,6 +70,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         _xrOrigin.AddChild(_xrCamera);
         //adding it makes it the current one, but the desktop is shown until the host says something else
         _camera.Current = true;
+        ShowBlack(true);
         _vrInput = new VrInput(_xrInterface);
     }
 
@@ -95,6 +96,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         _vrInput.Stop();
         if (_xrInterface is OpenXRInterface openXR) openXR.UserPresenceChanged -= OnPresenceChanged;
         SetViewportXR(false);
+        ShowBlack(false);
         _camera.Current = true;
         _xrInterface.Uninitialize();
     }
@@ -115,6 +117,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         if (vrActive == _lastVrActive) return;
         _lastVrActive = vrActive;
         GD.Print(vrActive ? "VR: showing the world in the headset" : "VR: showing the desktop view");
+        ShowBlack(!vrActive);
         SetViewportXR(vrActive);
         (vrActive ? _xrCamera : _camera).Current = true;
     }
@@ -127,6 +130,31 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         //godot (4.8) keeps the size of the headset and one layer per eye here, so nothing could be drawn in the window anymore. it also
         //wouldn't set them again for the next change to VR. setting any scale option, even to the same value, makes it use the window's size
         if (!enabled && _viewport is Window window) window.ContentScaleFactor = window.ContentScaleFactor;
+    }
+
+    private SubViewport _black;
+    /// <summary>
+    /// The headset gets an empty picture while the desktop is shown. Without any, godot prints a message about it every frame
+    /// </summary>
+    private void ShowBlack(bool enabled)
+    {
+        if ((_black is not null) == enabled) return;
+        if (!enabled)
+        {
+            //only one viewport can be the one of the headset, and this one is only freed at the end of the frame
+            _black.UseXR = false;
+            _black.QueueFree();
+            _black = null;
+            return;
+        }
+        //nothing is drawn, it's only cleared. transparent because the color would be gray otherwise
+        _black = new SubViewport { Disable3D = true, TransparentBg = true, GuiDisableInput = true };
+        AddChild(_black);
+        _black.UseXR = true;
+        //only so there's no warning, that one would be printed every frame too
+        RenderingServer.ViewportAttachCamera(_black.GetViewportRid(), _xrCamera.GetCameraRid());
+        //it only counts as one for XR once it has some. it sets the real ones itself while it's the current one
+        RenderingServer.CameraSetXRProjections(_xrCamera.GetCameraRid(), [Projection.Identity, Projection.Identity]);
     }
 
     private void HandleVR(FrameSubmitData submitData, RenderSpace renderSpace)
