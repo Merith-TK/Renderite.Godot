@@ -48,6 +48,14 @@ public partial class RendererManager : Node
         //godot would close with the window, while the host still saves worlds and settings
         GetTree().AutoAcceptQuit = false;
         RenderingServer.FramePreDraw += OnFramePreDraw;
+        //the button of addons/close_resonite in the editor
+        if (EngineDebugger.IsActive())
+            EngineDebugger.RegisterMessageCapture("renderite", Callable.From((string message, global::Godot.Collections.Array _) =>
+            {
+                if (message != "close") return false;
+                Close();
+                return true;
+            }));
         var args = OS.GetCmdlineArgs();
 
         GD.Print("Starting...");
@@ -106,18 +114,20 @@ public partial class RendererManager : Node
 
     public override void _Notification(int what)
     {
-        if (what == NotificationWMCloseRequest)
-        {
-            //like in unity: the host saves and then sends RendererShutdown. asked a second time, it closes without waiting for unfinished saves and uploads
-            if (_initFinalized) RequestShutdown();
-            else GetTree().Quit();
-        }
+        if (what == NotificationWMCloseRequest) Close();
+    }
+    private void Close()
+    {
+        //like in unity: the host saves and then sends RendererShutdown. asked a second time, it closes without waiting for unfinished saves and uploads
+        if (_initFinalized) RequestShutdown();
+        else GetTree().Quit();
     }
 
     public override void _ExitTree()
     {
         base._ExitTree();
         RenderingServer.FramePreDraw -= OnFramePreDraw;
+        if (EngineDebugger.HasCapture("renderite")) EngineDebugger.UnregisterMessageCapture("renderite");
         _bootstrapper?.Stop();
 
         //the messaging threads run until the process ends. a command that waits for the rendering server when godot closes would
