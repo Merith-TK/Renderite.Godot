@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the renderer process: `Source/Bootstrapper.cs` launches Resonite's `Renderite.Host.dll` with a random `-shmprefix`, and `Source/RendererManager.cs` talks to it over Cloudtoid shared-memory queues (Primary + Background `MessagingManager`s). Requires the patch mod from https://github.com/Frozenreflex/Renderite.Godot.Patches and a Resonite prerelease.
+An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the renderer process: `Source/Bootstrapper.cs` launches Resonite's `Renderite.Host.dll` with a random `-shmprefix`, and `Source/RendererManager.cs` talks to it over Cloudtoid shared-memory queues (Primary + Background `MessagingManager`s). Requires a Resonite prerelease. The patch mod from https://github.com/Frozenreflex/Renderite.Godot.Patches is optional, see "Shaders without the mod".
 
 ## Architecture
 
@@ -15,6 +15,7 @@ An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the
 - **Index-based lists**: the host refers to transforms and renderables by list index, and removal is swap-with-last. Keep that order exactly or later updates hit the wrong object. A negative index ends an update buffer.
 - **Shared memory**: bulk data arrives as buffer descriptors, read with `SharedMemoryAccessor.Instance.AccessData`. The spans point at host-owned memory; copy anything kept past the handler. Commands are pooled: `PackerMemoryPool.Instance.Return` them once and don't use them afterwards.
 - **Materials**: Godot fixes blend/cull/depth/stencil state per shader, so `MaterialInstance` maps Unity's render-state properties to `ShaderVariant` bits and `ShaderInstance` compiles one shader per combination via `#define`s. A new render state needs the bits, the define, and a matching `Resources/ShaderIncs/` include.
+- **Shaders without the mod**: the host sends the path of unity's compiled shader then. `ShaderIdentity` reads its name and variant number from the file (`UnityBundle`, `Lzma`) and turns the number into keywords with `ShaderKeywordTable.cs`, so everything after it gets the same text as from the mod. After Resonite's shaders change, run `tools/shader_keywords.py` again; a warning in the log says when a shader is new or has another version.
 - **Mesh variants**: Unity geometry shaders are replaced by pre-expanded meshes (`MeshAsset.GetVariantMesh`), chosen by shader name in `ShaderInstance.MeshVariants`.
 - **Blendshapes**: godot's own aren't used. `MeshBlendshapes` keeps only the vertices each shape moves, and `DeformedMesh` is a renderer's copy of the mesh that a compute shader writes to (`DeformedMesh.UpdateAll`, once per frame). It only exists once a weight isn't zero. Godot applies the bones to that copy afterwards. Weights aren't limited to 0-1, same as in unity.
 - **Draw order**: Unity sorts transparent renderers by `sortingOrder`, then queue, then distance. `MeshInstance` turns the first into godot's sorting offset, and draws meshes with several transparent surfaces as one instance per surface (`MeshAsset.GetLayerMesh`), because godot only sorts whole instances. Opaque materials that don't write depth count as transparent, godot draws them together.
