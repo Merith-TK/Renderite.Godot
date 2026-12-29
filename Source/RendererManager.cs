@@ -33,9 +33,11 @@ public partial class RendererManager : Node
     private WorldEnvironment _worldEnvironment;
     private ShaderMaterial _skyMaterial;
     private MaterialInstance _skySource;
-    private bool _skyPanoramaApplied;
+    private Rid _skyClaimedRdRid;
+    private Texture2Drd _skyPanoramaTex;
     private string _skyLoggedParams;
     private readonly Dictionary<int, string> _loggedSpaceStates = new();
+    private readonly HashSet<int> _loggedOverlayRootLive = new();
     private RendererInitData _initData;
     private bool _initReceived;
     private bool _initFinalized;
@@ -196,8 +198,25 @@ public partial class RendererManager : Node
                 GD.Print($"[RenderSpace] id={spaceData.id} active={renderSpace.IsActive} " +
                          $"overlay={renderSpace.IsOverlay} private={renderSpace.IsPrivate} " +
                          $"viewExternal={renderSpace.ViewPositionIsExternal} " +
-                         $"rootPos={renderSpace.RootPosition} rootScale={renderSpace.RootScale} " +
+                         $"rootPos={renderSpace.RootPosition} rootRot={renderSpace.RootRotation} " +
+                         $"rootScale={renderSpace.RootScale} " +
                          $"skyboxMaterial={renderSpace.SkyboxMaterialAssetId}");
+            }
+            // One line the first time an overlay root stops being
+            // the init placeholder (zero pos/rot/scale), proving
+            // whether the host updates it after creation. The
+            // state-change log above cannot show this: root
+            // transform is not part of its key.
+            if (renderSpace.IsOverlay && renderSpace.IsActive &&
+                !_loggedOverlayRootLive.Contains(spaceData.id) &&
+                (renderSpace.RootScale.LengthSquared() > 1e-8f ||
+                 renderSpace.RootPosition.LengthSquared() > 1e-8f ||
+                 renderSpace.RootRotation.LengthSquared() > 1e-8f))
+            {
+                _loggedOverlayRootLive.Add(spaceData.id);
+                GD.Print($"[RenderSpace] overlay id={spaceData.id} root live " +
+                         $"rootPos={renderSpace.RootPosition} rootRot={renderSpace.RootRotation} " +
+                         $"rootScale={renderSpace.RootScale}");
             }
             if (renderSpace.IsActive && !renderSpace.IsOverlay)
                 activeRenderSpace = activeRenderSpace == null
@@ -233,14 +252,23 @@ public partial class RendererManager : Node
             : null;
         if (material == _skySource)
         {
-            // Panorama texture data may upload after the material
-            // first appears, and texture upload does not fire the
-            // material's Changed event; retry until it lands.
-            if (!_skyPanoramaApplied && _skySource is not null)
+            // Re-check every frame, not only until first claim:
+            // texture data uploads replace the underlying
+            // RenderingDevice texture (TextureManager uses
+            // RenderingServer.TextureReplace on a stable RS RID),
+            // which frees the RD RID the sky claimed, and data
+            // upload does not fire the material's Changed event.
+            // A claimed panorama therefore goes stale silently
+            // (invalid texture, magenta sky) on the next upload
+            // after the claim. RefreshSkyParams only re-claims
+            // when the current RD RID differs from the claimed
+            // one, so the steady-state cost is one RID lookup.
+            if (_skySource is not null)
                 RefreshSkyParams();
             return;
         }
-        _skyPanoramaApplied = false;
+        _skyClaimedRdRid = new Rid();
+        _skyPanoramaTex = null;
         _skyLoggedParams = null;
         if (_skySource is not null) _skySource.Changed -= RefreshSkyParams;
         _skySource = material;
@@ -272,8 +300,8 @@ public partial class RendererManager : Node
     private void RefreshSkyParams()
     {
         if (_skyMaterial is null) return;
-        var hasPanorama = false;
         var summary = new System.Text.StringBuilder();
+        TextureEntry panoramaEntry = null;
         if (_skySource is not null)
         {
             foreach (var name in SkyParamNames)
@@ -289,24 +317,43 @@ public partial class RendererManager : Node
                 if (propName is not ("_MainTex" or "_Tex")) continue;
                 summary.Append($"{propName}={entry.Width}x{entry.Height}/{entry.Format} " +
                                $"instantiated={entry.Instantiated} ");
-                if (!entry.Instantiated || !entry.Rid.IsValid) continue;
-                // entry.Rid is a RenderingServer texture RID.
-                // Texture2Drd wants a RenderingDevice RID; wrapping
-                // the RS RID directly is an invalid RD texture and
-                // Godot renders it magenta (the pink sky in Zach's
-                // 2026-12-28 run; verified in a scratch project:
-                // RS-as-RD pixel (0.737,0,0.737), converted pixel
-                // correct). Convert, and only claim a panorama
-                // when the converted RID is valid; otherwise the
-                // gradient fallback renders, never magenta.
-                var rdRid = RenderingServer.TextureGetRdTexture(entry.Rid);
-                if (!rdRid.IsValid) continue;
-                var tex = new Texture2Drd { TextureRdRid = rdRid };
-                _skyMaterial.SetShaderParameter("_PanoramaTex", tex);
-                hasPanorama = true;
+                // Prefer _MainTex when both are present so the
+                // claimed entry cannot flip-flop between frames.
+                if (panoramaEntry is null || propName == "_MainTex")
+                    panoramaEntry = entry;
             }
         }
-        _skyPanoramaApplied = hasPanorama;
+        // entry.Rid is a RenderingServer texture RID. Texture2Drd
+        // wants a RenderingDevice RID; wrapping the RS RID
+        // directly is an invalid RD texture and Godot renders it
+        // magenta (verified in a scratch project). Convert, and
+        // re-claim whenever the converted RID changes: data
+        // uploads TextureReplace the RS RID, freeing the RD RID
+        // claimed earlier, so a one-time claim goes stale on the
+        // next upload (128x128 placeholder -> 4096x2048 BC1 ->
+        // further uploads; Zach's 2026-12-28 log claimed the BC1
+        // and still rendered magenta). BC1 itself is fine:
+        // scratch Forward+ pixel checks show BC1 claimed after
+        // upload renders correctly, stale claim renders invalid,
+        // re-claim renders correctly again. When no valid
+        // panorama exists the gradient fallback renders, never
+        // magenta.
+        var rdRid = panoramaEntry is { Instantiated: true } && panoramaEntry.Rid.IsValid
+            ? RenderingServer.TextureGetRdTexture(panoramaEntry.Rid)
+            : new Rid();
+        var hasPanorama = rdRid.IsValid;
+        if (hasPanorama && rdRid != _skyClaimedRdRid)
+        {
+            _skyClaimedRdRid = rdRid;
+            _skyPanoramaTex = new Texture2Drd { TextureRdRid = rdRid };
+            _skyMaterial.SetShaderParameter("_PanoramaTex", _skyPanoramaTex);
+            summary.Append("reclaimed ");
+        }
+        if (!hasPanorama)
+        {
+            _skyClaimedRdRid = new Rid();
+            _skyPanoramaTex = null;
+        }
         _skyMaterial.SetShaderParameter("_HasPanorama", hasPanorama ? 1f : 0f);
         var line = summary.ToString();
         if (line != _skyLoggedParams)

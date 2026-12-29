@@ -31,7 +31,7 @@ public partial class RenderSpace : Node3D
     public readonly SceneInstanceList<LightInstance> Lights;
     private bool _lastPrivate;
     private bool _lastActive;
-    public Transform3D RootTransform => TransformHelpers.TransformFromTRS(RootPosition, RootRotation, RootScale);
+    public Transform3D RootTransform => TransformHelpers.TransformFromTRS(RootPosition, FilterRotation(RootRotation), FilterScale(RootScale));
 
     public RenderSpace()
     {
@@ -66,11 +66,25 @@ public partial class RenderSpace : Node3D
     // near the head inside the space, lands on the screen/head.
     // isPrivate only selects Unity's private layer; it does not
     // change positioning.
+    // Unity HeadOutput.FilterScale: a zero (placeholder) scale
+    // means identity, not collapse. The host sends rootScale
+    // (0,0,0) on a space's first update (Zach's log: overlay
+    // space 1 rootScale=(0,0,0)); treating that literally
+    // collapses the head/overlay basis to zero.
+    public static Vector3 FilterScale(Vector3 scale) =>
+        Mathf.Min(scale.X, Mathf.Min(scale.Y, scale.Z)) <= 1e-8f ? Vector3.One : scale;
+
+    // Placeholder root rotation arrives as the zero quaternion,
+    // which is not a rotation; Basis(zero) is a zero basis.
+    // Treat it as identity, same placeholder logic as scale.
+    public static Quaternion FilterRotation(Quaternion rotation) =>
+        rotation.LengthSquared() <= 1e-8f ? Quaternion.Identity : rotation.Normalized();
+
     public void UpdateOverlayPositioning(Transform3D referenceTransform)
     {
         if (!IsOverlay) return;
-        var rotation = referenceTransform.Basis.GetRotationQuaternion() * RootRotation;
-        var scale = referenceTransform.Basis.Scale;
+        var rotation = referenceTransform.Basis.GetRotationQuaternion() * FilterRotation(RootRotation);
+        var scale = FilterScale(referenceTransform.Basis.Scale);
         Transform = TransformHelpers.TransformFromTRS(
             referenceTransform.Origin - RootPosition, rotation, scale);
     }

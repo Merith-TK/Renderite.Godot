@@ -380,3 +380,56 @@ Verification: harness 47 checks, 0 failures; full build 0
 errors against local Resonite references; scratch Forward+
 sky renders gradient default and converted panorama with
 correct center pixels. In-game remains Zach-verified.
+
+### Correction 2 (2026-12-28, Zach run of 1d5e140): sky still pink
+
+Log evidence: skybox material projection360, params progressed
+(none) -> _MainTex 128x128 RGBA32 panorama=True -> _Exposure
+-> _MainTex 4096x2048 BC1 panorama=True, screenshot still full
+magenta. BC1 was not the cause. Root cause: texture data
+uploads replace the underlying RenderingDevice texture via
+RenderingServer.TextureReplace on a stable RenderingServer RID
+(TextureManager.Handle(SetTexture2DData)), freeing the RD RID
+the sky had claimed. Data upload does not fire material
+Changed, and the retry only ran until first claim, so any
+upload after the claim left the sky holding a freed RD RID:
+invalid texture, magenta. The log's 4096x2048 claim was real;
+a later upload invalidated it silently.
+
+Reproduced pixel-verified in scratch Forward+ (llvmpipe):
+gradient sane, uncompressed green correct, BC1 blue claimed
+directly correct (0,0,1), claim-then-TextureReplace without
+re-claim invalid (black center + "not a valid texture" RD
+errors), re-claim after replace correct red, second replace
+stale again, re-claim correct yellow. So BC1/DXT1 in the sky
+sampler is fine; staleness was the whole bug.
+
+Fix: ApplySkybox re-checks every frame while the sky material
+is unchanged; RefreshSkyParams re-claims only when the current
+converted RD RID differs from the claimed one (steady-state
+cost one RID lookup), prefers _MainTex over _Tex so the claim
+cannot flip-flop, and drops to the gradient whenever no valid
+panorama exists. Never magenta.
+
+Overlay placeholder root: Zach's log shows overlay space 1
+created active with rootPos (0,0,0) rootScale (0,0,0) and no
+later state-change line. That absence proves nothing about
+root updates (root transform is not in the log key; HandleUpdate
+applies it every frame the space is submitted), but zero scale
+must not be treated literally: Unity HeadOutput.FilterScale
+maps min component <= 1e-8 to Vector3.one. Now mirrored:
+RenderSpace.FilterScale/FilterRotation (zero quaternion ->
+identity) guard RootTransform, overlay positioning, and head
+output scale/rotation, so an init placeholder cannot collapse
+the overlay/head basis. [RenderSpace] lines now carry rootRot,
+plus a one-time "overlay root live" line when an overlay root
+first stops being all-zero, so the next log proves whether the
+host updates it after creation. Scattered UIX / trapezoid
+loading bar in the 1d5e140 screenshot may be this placeholder
+basis on early frames or a separate positioning error; the
+new log lines distinguish them.
+
+Verification: harness 47 checks, 0 failures; full build 0
+errors, 5 pre-existing warnings, against
+~/resonite-client/Renderer references; scratch Forward+ pixel
+chain above. In-game remains Zach-verified.
