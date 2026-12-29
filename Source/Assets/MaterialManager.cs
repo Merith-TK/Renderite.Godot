@@ -145,136 +145,146 @@ public class MaterialManager
         var updateCount = 0;
         bool? instanceChanged = null;
         
-        while (reader.HasNextUpdate)
+        try
         {
-            //TODO: WriteInstanceChanged scares me, i dont know if stuff will break if i don't update it properly
-            var update = reader.ReadUpdate();
-            if (update.updateType is MaterialPropertyUpdateType.SelectTarget)
+            while (reader.HasNextUpdate)
             {
-                if (updateCount == command.materialUpdateCount) isMaterialPropertyBlock = true;
-                updateCount++;
-                if (instanceChanged.HasValue) reader.WriteInstanceChanged(instanceChanged.Value);
-                instanceChanged = false;
-                if (isMaterialPropertyBlock)
+                //TODO: WriteInstanceChanged scares me, i dont know if stuff will break if i don't update it properly
+                var update = reader.ReadUpdate();
+                if (update.updateType is MaterialPropertyUpdateType.SelectTarget)
                 {
-                    if (!PropertyBlocks.TryGetValue(update.propertyID, out blockTarget))
+                    if (updateCount == command.materialUpdateCount) isMaterialPropertyBlock = true;
+                    updateCount++;
+                    materialTarget?.EndUpdate();
+                    materialTarget = null;
+                    if (instanceChanged.HasValue) reader.WriteInstanceChanged(instanceChanged.Value);
+                    instanceChanged = false;
+                    if (isMaterialPropertyBlock)
                     {
-                        PropertyBlocks[update.propertyID] = blockTarget = new PropertyBlock();
-                        instanceChanged = true;
+                        if (!PropertyBlocks.TryGetValue(update.propertyID, out blockTarget))
+                        {
+                            PropertyBlocks[update.propertyID] = blockTarget = new PropertyBlock();
+                            instanceChanged = true;
+                        }
+                    }
+                    else
+                    {
+                        if (!Materials.TryGetValue(update.propertyID, out var mat))
+                        {
+                            mat = new MaterialInstance();
+                            Materials.Add(update.propertyID, mat);
+                            instanceChanged = true;
+                        }
+                        materialTarget = mat;
+                        materialTarget.BeginUpdate();
+                    }
+                }
+                else if (isMaterialPropertyBlock)
+                {
+                    var name = PropertyIdMap[update.propertyID];
+                    switch (update.updateType)
+                    {
+                        case MaterialPropertyUpdateType.SetFloat:
+                            blockTarget.SetValue(name, reader.ReadFloat());
+                            break;
+                        case MaterialPropertyUpdateType.SetFloat4:
+                            blockTarget.SetValue(name, reader.ReadVector());
+                            break;
+                        case MaterialPropertyUpdateType.SetFloat4x4:
+                            blockTarget.SetValue(name, reader.ReadMatrix());
+                            break;
+                        case MaterialPropertyUpdateType.SetFloatArray:
+                            blockTarget.SetValue(name, reader.AccessFloatArray().ToArray());
+                            break;
+                        case MaterialPropertyUpdateType.SetFloat4Array:
+                            blockTarget.SetValue(name, reader.AccessVectorArray().ToArray());
+                            break;
+                        case MaterialPropertyUpdateType.SetTexture:
+                            var texture = reader.ReadInt();
+                            blockTarget.TextureIds[update.propertyID] = texture;
+                            blockTarget.SetTexture(update.propertyID, RendererManager.Instance.AssetManager.TextureManager.Get(texture));
+                            break;
                     }
                 }
                 else
                 {
-                    if (!Materials.TryGetValue(update.propertyID, out var mat))
+                    if (materialTarget is null)
                     {
-                        mat = new MaterialInstance();
-                        Materials.Add(update.propertyID, mat);
-                        instanceChanged = true;
+                        //GD.Print("Material Target is empty!");
+                        continue;
                     }
-                    materialTarget = mat;
-                }
-            }
-            else if (isMaterialPropertyBlock)
-            {
-                var name = PropertyIdMap[update.propertyID];
-                switch (update.updateType)
-                {
-                    case MaterialPropertyUpdateType.SetFloat:
-                        blockTarget.SetValue(name, reader.ReadFloat());
-                        break;
-                    case MaterialPropertyUpdateType.SetFloat4:
-                        blockTarget.SetValue(name, reader.ReadVector());
-                        break;
-                    case MaterialPropertyUpdateType.SetFloat4x4:
-                        blockTarget.SetValue(name, reader.ReadMatrix());
-                        break;
-                    case MaterialPropertyUpdateType.SetFloatArray:
-                        blockTarget.SetValue(name, reader.AccessFloatArray().ToArray());
-                        break;
-                    case MaterialPropertyUpdateType.SetFloat4Array:
-                        blockTarget.SetValue(name, reader.AccessVectorArray().ToArray());
-                        break;
-                    case MaterialPropertyUpdateType.SetTexture:
-                        var texture = reader.ReadInt();
-                        blockTarget.TextureIds[update.propertyID] = texture;
-                        blockTarget.SetTexture(update.propertyID, RendererManager.Instance.AssetManager.TextureManager.Get(texture));
-                        break;
-                }
-            }
-            else
-            {
-                if (materialTarget is null)
-                {
-                    //GD.Print("Material Target is empty!");
-                    continue;
-                }
-                if (update.updateType != MaterialPropertyUpdateType.SetShader && !materialTarget.Instantiated) throw new Exception();
-                var propertyId = update.propertyID;
-                switch (update.updateType)
-                {
-                    case MaterialPropertyUpdateType.SetShader:
+                    if (update.updateType != MaterialPropertyUpdateType.SetShader && !materialTarget.Instantiated) throw new Exception();
+                    var propertyId = update.propertyID;
+                    switch (update.updateType)
                     {
-                        materialTarget.Shader = ShaderMap.GetValueOrDefault(propertyId);
-                        if (!materialTarget.Instantiated)
+                        case MaterialPropertyUpdateType.SetShader:
                         {
-                            instanceChanged = true;
-                            materialTarget.Instantiated = true;
+                            materialTarget.Shader = ShaderMap.GetValueOrDefault(propertyId);
+                            if (!materialTarget.Instantiated)
+                            {
+                                instanceChanged = true;
+                                materialTarget.Instantiated = true;
+                            }
+                            break;
                         }
-                        break;
+                        case MaterialPropertyUpdateType.SetRenderQueue:
+                            ApplyRenderQueue(materialTarget, propertyId);
+                            break;
+                        case MaterialPropertyUpdateType.SetInstancing:
+                        {
+                            //not used?
+                            break;
+                        }
+                        case MaterialPropertyUpdateType.SetRenderType:
+                        {
+                            var renderType = (MaterialRenderType)propertyId;
+                            materialTarget.UseBlendMode = true;
+                            materialTarget.Type = renderType;
+                            break;
+                        }
+                        case MaterialPropertyUpdateType.SetFloat:
+                        {
+                            ApplyFloat(materialTarget, propertyId, reader.ReadFloat());
+                            break;
+                        }
+                        case MaterialPropertyUpdateType.SetFloat4:
+                        {
+                            materialTarget.SetValue(PropertyIdMap[propertyId], reader.ReadVector());
+                            break;
+                        }
+                        case MaterialPropertyUpdateType.SetFloat4x4:
+                        {
+                            materialTarget.SetValue(PropertyIdMap[propertyId], reader.ReadMatrix());
+                            break;
+                        }
+                        case MaterialPropertyUpdateType.SetFloatArray:
+                        {
+                            materialTarget.SetValue(PropertyIdMap[propertyId], reader.AccessFloatArray().ToArray());
+                            break;
+                        }
+                        case MaterialPropertyUpdateType.SetFloat4Array:
+                        {
+                            materialTarget.SetValue(PropertyIdMap[propertyId], reader.AccessVectorArray().ToArray());
+                            break;
+                        }
+                        case MaterialPropertyUpdateType.SetTexture:
+                        {
+                            var texture = reader.ReadInt();
+                            materialTarget.TextureIds[propertyId] = texture;
+                            materialTarget.SetTexture(propertyId, RendererManager.Instance.AssetManager.TextureManager.Get(texture));
+                            break;
+                        }
                     }
-                    case MaterialPropertyUpdateType.SetRenderQueue:
-                        ApplyRenderQueue(materialTarget, propertyId);
-                        break;
-                    case MaterialPropertyUpdateType.SetInstancing:
-                    {
-                        //not used?
-                        break;
-                    }
-                    case MaterialPropertyUpdateType.SetRenderType:
-                    {
-                        var renderType = (MaterialRenderType)propertyId;
-                        materialTarget.UseBlendMode = true;
-                        materialTarget.Type = renderType;
-                        break;
-                    }
-                    case MaterialPropertyUpdateType.SetFloat:
-                    {
-                        ApplyFloat(materialTarget, propertyId, reader.ReadFloat());
-                        break;
-                    }
-                    case MaterialPropertyUpdateType.SetFloat4:
-                    {
-                        materialTarget.SetValue(PropertyIdMap[propertyId], reader.ReadVector());
-                        break;
-                    }
-                    case MaterialPropertyUpdateType.SetFloat4x4:
-                    {
-                        materialTarget.SetValue(PropertyIdMap[propertyId], reader.ReadMatrix());
-                        break;
-                    }
-                    case MaterialPropertyUpdateType.SetFloatArray:
-                    {
-                        materialTarget.SetValue(PropertyIdMap[propertyId], reader.AccessFloatArray().ToArray());
-                        break;
-                    }
-                    case MaterialPropertyUpdateType.SetFloat4Array:
-                    {
-                        materialTarget.SetValue(PropertyIdMap[propertyId], reader.AccessVectorArray().ToArray());
-                        break;
-                    }
-                    case MaterialPropertyUpdateType.SetTexture:
-                    {
-                        var texture = reader.ReadInt();
-                        materialTarget.TextureIds[propertyId] = texture;
-                        materialTarget.SetTexture(propertyId, RendererManager.Instance.AssetManager.TextureManager.Get(texture));
-                        break;
-                    }
+                    /*
+                    bool? nullable3 = nullable1;
+                    //nullable1 = this.HandleMaterialUpdate(ref reader, ref update, target1) ? new bool?(true) : nullable3;
+                    */
                 }
-                /*
-                bool? nullable3 = nullable1;
-                //nullable1 = this.HandleMaterialUpdate(ref reader, ref update, target1) ? new bool?(true) : nullable3;
-                */
             }
+        }
+        finally
+        {
+            materialTarget?.EndUpdate();
         }
         if (instanceChanged.HasValue) reader.WriteInstanceChanged(instanceChanged.Value);
         RendererManager.Instance.BackgroundMessagingManager.SendCommand(new MaterialsUpdateBatchResult { updateBatchId = command.updateBatchId });
