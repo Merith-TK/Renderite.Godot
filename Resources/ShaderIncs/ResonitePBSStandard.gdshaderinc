@@ -20,7 +20,7 @@ MapTexture2DOne(OcclusionMap)
 MapTexture2DZero(ParallaxMap)
 
 MapTexture2DOne(DetailMask)
-ColorTexture2DWhite(DetailAlbedoMap)
+ColorTexture2DGrey(DetailAlbedoMap)
 STData(DetailAlbedoMap)
 NormalTexture2D(DetailNormalMap)
 
@@ -84,7 +84,8 @@ void fragment()
 
     #ifdef _DETAIL_MULX2
     float detailMask = SampleTexture(DetailMask, uv).a;
-    albedo *= mix(vec3(1.0), SampleTexture(DetailAlbedoMap, detailUv).rgb * UNITY_COLOR_SPACE_DOUBLE, detailMask);
+    // unity's default is grey, which changes nothing. _DETAIL_MULX2 is also set if there's only a normal map
+    if (_DetailAlbedoMap_Flags >= 0) albedo *= mix(vec3(1.0), SampleTexture(DetailAlbedoMap, detailUv).rgb * UNITY_COLOR_SPACE_DOUBLE, detailMask);
     #endif
 
     #ifdef PBS_SPECULAR

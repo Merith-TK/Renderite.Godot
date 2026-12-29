@@ -30,6 +30,10 @@ public class ReflectionProbeInstance : SceneInstance
     public int Version => _state.type is ReflectionProbeType.Baked ? _uploaded?.Uploads ?? 0 : _renderCount;
     private int _renderCount;
     public bool IsRealtime => _state.type is ReflectionProbeType.Realtime;
+    /// <summary>
+    /// Whether its content is about to change, which the host is told about afterwards
+    /// </summary>
+    public bool WillRenderAgain => IsRealtime || _isRendering || _nextRequest is not null;
 
     public void UpdateState(ReflectionProbeState state)
     {

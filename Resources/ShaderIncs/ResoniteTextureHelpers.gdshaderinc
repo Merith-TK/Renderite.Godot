@@ -364,6 +364,15 @@ uniform sampler2D _##T##_Anisotropic : source_color, filter_linear_mipmap_anisot
 uniform int _##T##_Flags; \
 const bool _##T##_Decoded = true;
 
+// unity's grey, godot has no such default. the flags are negative without a texture, the shader has to check that
+#define ColorTexture2DGrey(T) \
+\
+uniform sampler2D _##T##_Nearest : source_color, filter_nearest, repeat_enable, hint_default_white; \
+uniform sampler2D _##T##_Clamped : source_color, filter_linear_mipmap_anisotropic, repeat_disable, hint_default_white; \
+uniform sampler2D _##T##_Anisotropic : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white; \
+uniform int _##T##_Flags = -1; \
+const bool _##T##_Decoded = true;
+
 #define ColorTexture2DBlack(T) \
 \
 uniform sampler2D _##T##_Nearest : source_color, filter_nearest, repeat_enable, hint_default_black; \

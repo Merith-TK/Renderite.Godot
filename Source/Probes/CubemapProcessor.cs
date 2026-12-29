@@ -127,7 +127,7 @@ public static class CubemapProcessor
 
         void Read(byte[] data)
         {
-            device.FreeRid(set);
+            if (device.UniformSetIsValid(set)) device.FreeRid(set); //it goes away with the texture, which can be replaced in the meantime
             device.FreeRid(buffer);
             if (data.Length < length)
             {

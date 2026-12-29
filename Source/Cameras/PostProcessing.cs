@@ -13,17 +13,40 @@ namespace Renderite.Godot.Source.Cameras;
 //TODO: ambient occlusion, screen space reflections, motion blur
 public static class PostProcessing
 {
-    //how much of the picture is added to it again, for blurs that get twice as wide each time. measured from pictures of unity's renderer
-    //that are 800 pixels wide. it has no threshold
-    private static readonly float[] BloomLevels = [0.010f, 0.016f, 0.003f];
+    /// <summary>
+    /// Unity adds up blurs that get twice as wide each time, how many depends on the size of the picture. These are the levels of godot's
+    /// glow that look like it, for pictures of different widths. They were calculated from the shaders and settings in unity's renderer
+    /// (diffusion 6). Godot only calculates levels above 0.01 but adds all above 0.0001, so there must be none between
+    /// </summary>
+    private static readonly (int size, float[] levels)[] BloomLevels =
+    [
+        (256, [2.87f, 0.11f]),
+        (384, [2.19f, 0.79f]),
+        (512, [2.78f, 0.93f, 0.27f]),
+        (640, [2.48f, 0.93f, 0.58f]),
+        (800, [2.23f, 0.68f, 1.09f]),
+        (1024, [3.14f, 0f, 1.66f, 0.19f]),
+        (1280, [2.83f, 0.09f, 1.58f, 0.50f]),
+        (1600, [2.28f, 0.58f, 1.11f, 1.03f]),
+        (1920, [1.93f, 0.86f, 0.81f, 1.35f, 0.05f]),
+        (2560, [2.72f, 0.48f, 0.96f, 1.29f, 0.55f]),
+        (3440, [2.20f, 0.52f, 1.25f, 0.84f, 1.19f]),
+        (3840, [2.04f, 0.52f, 1.35f, 0.67f, 1.37f, 0.06f]),
+        (5120, [2.83f, 0.12f, 1.55f, 0.53f, 1.45f, 0.53f]),
+        (7680, [1.99f, 0.69f, 1.02f, 1.16f, 0.73f, 1.34f, 0.06f]),
+    ];
     private const int GodotLevels = 7;
     /// <summary>
-    /// Godot only calculates levels above 0.01, but adds all above 0.0001. The ones between would show whatever was in the graphics
-    /// memory, so the levels are larger and GlowIntensity makes up for it
+    /// Brighter colors add more: unity adds color² * 0.15 for normal ones, and color - 1.6 for those above 3.3 (threshold 1.25, soft knee 1).
+    /// Godot's curve can't do that exactly, this is close up to emission colors of about 3
     /// </summary>
-    private const float LevelScale = 100f;
+    private const float BloomThreshold = -0.625f, BloomScale = 6f, BloomGain = 0.87f;
     /// <summary>
-    /// The bloom intensity in the settings that gives the same strength as above
+    /// Unity's limit of 6 for colors that are added, but linear
+    /// </summary>
+    private const float BloomLimit = 51.5f;
+    /// <summary>
+    /// The bloom intensity in the settings, for cameras
     /// </summary>
     private const float DefaultIntensity = 1f;
     private static readonly Dictionary<int, Environment> Skies = new();
@@ -33,30 +56,33 @@ public static class PostProcessing
     /// </summary>
     public static Rid GetSky(Vector2I size)
     {
-        var shift = GetShift(size);
-        if (Skies.TryGetValue(shift, out var environment)) return environment.GetRid();
+        var levels = GetLevels(size);
+        if (Skies.TryGetValue(levels, out var environment)) return environment.GetRid();
         environment = CameraInstance.CreateEnvironment();
         environment.BackgroundMode = Environment.BGMode.Sky;
         SetBloom(environment, size);
-        Skies[shift] = environment;
+        Skies[levels] = environment;
         return environment.GetRid();
     }
 
-    /// <summary>
-    /// Bloom gets larger with the picture
-    /// </summary>
-    private static int GetShift(Vector2I size) => Mathf.Clamp(Mathf.RoundToInt(Mathf.Log(Mathf.Max(size.X, size.Y) / 800f) / Mathf.Log(2f)), 0, GodotLevels - BloomLevels.Length);
+    private static int GetLevels(Vector2I size)
+    {
+        float Distance((int size, float[]) levels) => Mathf.Abs(Mathf.Log((float)Mathf.Max(1, Mathf.Max(size.X, size.Y)) / levels.size));
+        return System.Array.IndexOf(BloomLevels, BloomLevels.MinBy(Distance));
+    }
     public static void SetBloom(Environment environment, Vector2I size, float intensity = DefaultIntensity)
     {
-        var strength = GetStrength(intensity) / GetStrength(DefaultIntensity);
-        var shift = GetShift(size);
+        var levels = BloomLevels[GetLevels(size)].levels;
         environment.GlowEnabled = true;
         environment.GlowNormalized = false;
-        environment.GlowIntensity = strength / LevelScale;
+        environment.GlowIntensity = GetStrength(intensity) * BloomGain;
         environment.GlowStrength = 1f;
-        environment.GlowBloom = 1f;
+        environment.GlowBloom = 0f;
+        environment.GlowHdrThreshold = BloomThreshold;
+        environment.GlowHdrScale = BloomScale;
+        environment.GlowHdrLuminanceCap = BloomLimit;
         environment.GlowBlendMode = Environment.GlowBlendModeEnum.Additive;
-        for (var i = 0; i < GodotLevels; i++) environment.SetGlowLevel(i, i >= shift && i - shift < BloomLevels.Length ? BloomLevels[i - shift] * LevelScale : 0f);
+        for (var i = 0; i < GodotLevels; i++) environment.SetGlowLevel(i, i < levels.Length ? levels[i] : 0f);
     }
     private static float GetStrength(float intensity) => Mathf.Pow(2f, intensity / 10f) - 1f;
 
