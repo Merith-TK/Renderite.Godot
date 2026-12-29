@@ -19,7 +19,7 @@ public static partial class ShaderIdentity
 
     private static readonly Dictionary<string, Entry> Entries = GetTable().ToDictionary(i => i.Name, StringComparer.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"(?:^|/)(?<version>[^/]+)_(?<variant>[0-9a-fA-F]{8})/(?<name>[^/]+)\.shader$")]
+    [GeneratedRegex(@"(?:^|/)(?<version>[^/]+)_(?<variant>[0-9a-fA-F]{8})/(?<name>[^/\\]+)\.shader$")]
     private static partial Regex ShaderPath();
 
     /// <summary>
@@ -63,13 +63,13 @@ public static partial class ShaderIdentity
             Warn(ref warning, name, $"The shader {name} is new, its keywords are unknown. ShaderKeywordTable.cs needs an update");
             return name + " ";
         }
-        if (version != entry.Version)
-            Warn(ref warning, name, $"The shader {entry.Name} has another version than ShaderKeywordTable.cs, its keywords may be wrong");
         var keywords = entry.Keywords.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var text = new StringBuilder(entry.Name).Append(' ');
         text.AppendJoin(' ', keywords.Where((_, i) => (variant >> i & 1) != 0));
         if (keywords.Length < 32 && variant >> keywords.Length != 0)
             Warn(ref warning, name, $"The shader {entry.Name} has keywords that aren't in ShaderKeywordTable.cs, it may look wrong");
+        else if (version != entry.Version)
+            Warn(ref warning, name, $"The shader {entry.Name} has another version than ShaderKeywordTable.cs, its keywords may be wrong");
         return text.ToString();
     }
 

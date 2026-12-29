@@ -13,8 +13,8 @@ namespace Renderite.Godot.Source;
 /// </summary>
 public static class UnityBundle
 {
-    //the largest ones are around 50 KB, and 200 KB unpacked
-    private const int MaxFileSize = 16 << 20, MaxInfoSize = 1 << 20, MaxUnpackedSize = 16 << 20, MaxPathLength = 512;
+    //the largest one seen until now has 2.5 MB when unpacked
+    private const int MaxFileSize = 16 << 20, MaxInfoSize = 1 << 20, MaxUnpackedSize = 16 << 20, MaxPathLength = 512, MaxPaths = 64;
     private const int Step = 1 << 14;
 
     private ref struct Reader(ReadOnlySpan<byte> data)
@@ -174,6 +174,7 @@ public static class UnityBundle
         private static ReadOnlySpan<byte> Ending => ".shader"u8;
         private readonly List<byte> _text = [];
         public int Length { get; private set; }
+        private int _paths;
 
         public string Add(ReadOnlySpan<byte> data)
         {
@@ -190,6 +191,7 @@ public static class UnityBundle
                 if (value != (byte)'r' || _text.Count <= Ending.Length) continue;
                 var text = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_text);
                 if (!text.EndsWith(Ending)) continue;
+                if (++_paths > MaxPaths) throw new InvalidDataException("the file has far too many names");
                 var path = Encoding.ASCII.GetString(text);
                 if (accept(path)) return path;
             }
