@@ -57,6 +57,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         if (_xrInterface is OpenXRInterface openXR)
         {
             GD.Print($"VR: hand tracking: {openXR.IsHandTrackingSupported()}, notices whether the headset is worn: {openXR.IsUserPresenceSupported()}");
+            openXR.UserPresenceChanged += OnPresenceChanged;
             //fingers as if there was no controller in the hand, like unity's WithoutController
             foreach (var hand in (OpenXRInterface.Hand[])[OpenXRInterface.Hand.Left, OpenXRInterface.Hand.Right]) openXR.SetMotionRange(hand, OpenXRInterface.HandMotionRange.Unobstructed);
         }
@@ -76,6 +77,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
     {
         base._ExitTree();
         _vrInput?.Stop();
+        if (_xrInterface is OpenXRInterface openXR && IsXR) openXR.UserPresenceChanged -= OnPresenceChanged;
     }
 
     /// <summary>
@@ -91,6 +93,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         GD.Print("VR: the host only wants the desktop, stopping it");
         IsXR = false;
         _vrInput.Stop();
+        if (_xrInterface is OpenXRInterface openXR) openXR.UserPresenceChanged -= OnPresenceChanged;
         _viewport.UseXR = false;
         _camera.Current = true;
         _xrInterface.Uninitialize();
@@ -238,6 +241,18 @@ public partial class HeadOutputManager : Node3D, ILodCamera
     private bool SessionLost => _sessionBegun && _sessionState is OpenXRInterface.SessionState.Idle or OpenXRInterface.SessionState.Stopping
         or OpenXRInterface.SessionState.LossPending or OpenXRInterface.SessionState.Exiting;
 
+    private ulong _sessionStart;
+    private bool _presenceWorks;
+    /// <summary>
+    /// With some headsets SteamVR always says that nobody wears them, for example when their driver can't add its sensor. The host would never
+    /// change to VR then. So "not worn" only counts once the sensor has noticed somebody, or changes long after the state the session starts with
+    /// </summary>
+    private void OnPresenceChanged(bool present)
+    {
+        _presenceWorks |= present || _sessionBegun && Time.GetTicksMsec() - _sessionStart > 5000;
+        GD.Print($"VR: the headset says it's {(present ? "worn" : "not worn")}{(_presenceWorks ? "" : ", ignored until its sensor notices somebody")}");
+    }
+
     public VR_InputsState GetVRInputState()
     {
         if (!IsXR) return new VR_InputsState();
@@ -246,10 +261,14 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         var state = openXR.GetSessionState();
         if (state != _sessionState) GD.Print($"VR: session is {state}");
         _sessionState = state;
-        _sessionBegun |= state is OpenXRInterface.SessionState.Visible or OpenXRInterface.SessionState.Focused;
+        if (!_sessionBegun && state is (OpenXRInterface.SessionState.Visible or OpenXRInterface.SessionState.Focused))
+        {
+            _sessionBegun = true;
+            _sessionStart = Time.GetTicksMsec();
+        }
         //SteamVR's own menu takes the focus. the headset still counts as worn then, unity's renderer doesn't change to the desktop either
         var visible = state is OpenXRInterface.SessionState.Visible or OpenXRInterface.SessionState.Focused;
-        return _vrInput.Update(visible, visible && openXR.IsUserPresent(), state is OpenXRInterface.SessionState.Visible);
+        return _vrInput.Update(visible, visible && (openXR.IsUserPresent() || !_presenceWorks), state is OpenXRInterface.SessionState.Visible);
     }
 
     public void Handle(OutputState state, float delta)

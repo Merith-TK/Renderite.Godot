@@ -59,8 +59,9 @@ def godot_path():
 
 
 class Godot:
-    def __init__(self, folder, world, plugin=None, resolution="1600x900", stereo=None):
+    def __init__(self, folder, world, plugin=None, resolution="1600x900", stereo=None, headset=False):
         self.folder = folder
+        self.headset = headset
         say("building")
         build = subprocess.run(["dotnet", "build", os.path.join(ROOT, "Renderite.Godot.csproj"), "-v", "q", "-clp:ErrorsOnly"], capture_output=True, text=True)
         if build.returncode:
@@ -77,7 +78,7 @@ class Godot:
             with open(self.override, "w", encoding="utf-8") as f:
                 f.write(OVERRIDE)
             environment["XR_RUNTIME_JSON"] = os.path.join(folder, "no-runtime.json")  # in case the file is ignored, must not exist
-        arguments = [godot_path(), "--path", ROOT, "--xr-mode", "default" if stereo else "off", "--windowed", "--resolution", resolution,
+        arguments = [godot_path(), "--path", ROOT, "--xr-mode", "default" if stereo or headset else "off", "--windowed", "--resolution", resolution,
                      "res://Scenes/Main.tscn", "--qa", folder] + (["--qa-stereo", stereo] if stereo else []) + self.arguments
         if world:
             arguments += ["-Open", world]
@@ -164,11 +165,12 @@ class Godot:
         if self.process.poll() is None:
             try:
                 self.send("quit", 10)
-                self.process.wait(20)
+                self.process.wait(20 if not self.headset else 60)  # in VR the host takes longer to end
                 clean = True
             except (TimeoutError, RuntimeError, subprocess.TimeoutExpired):
                 # only our own process and its children
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.process.pid)], capture_output=True)
+                self.process.wait(10)
         self.log.close()
         self.copy_host_log()
         say("closed normally" if clean else "had to be stopped, it didn't close by itself")
@@ -245,7 +247,7 @@ def run_stereo(game, folder, report):
 
 def run_godot(options):
     folder = output_folder("godot")
-    game = Godot(folder, options.world, options.plugin, options.resolution, options.stereo)
+    game = Godot(folder, options.world, options.plugin, options.resolution, options.stereo, options.headset)
     report = {}
     try:
         game.settle(4, options.timeout, minimum=20)
@@ -254,6 +256,8 @@ def run_godot(options):
             time.sleep(1)
             game.settle(3, 30)
         game.send("shot world 1")
+        if options.headset:  # its picture goes straight to SteamVR, only the window shows it
+            window_picture(window_of(game.process.pid)).save(os.path.join(folder, "world_window.png"))
         if options.stereo:
             run_stereo(game, folder, report)
             return
@@ -438,6 +442,7 @@ if __name__ == "__main__":
     parser.add_argument("--later", type=lambda t: [float(i) for i in t.split(",")], default=[], metavar="S,S", help="takes more pictures of the world, with these pauses in seconds in between")
     parser.add_argument("--plugin", help="FrooxEngine plugin to load, for test content")
     parser.add_argument("--resolution", default="1600x900", help="size of the window, godot only. unity uses the one it had last time")
+    parser.add_argument("--headset", action="store_true", help="uses the real headset, SteamVR has to run. godot only")
     parser.add_argument("--stereo", nargs="?", const="index_controller", metavar="CONTROLLER", help="tests VR without a headset: both eyes in the window, with made up controllers, godot only")
     parser.add_argument("--wait", type=float, default=0, help="seconds to wait after the first picture of the world, then takes another one")
     parser.add_argument("--frames", type=int, default=12, help="consecutive pictures for the flicker check")
