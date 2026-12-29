@@ -39,30 +39,51 @@ public class MaterialManager
     
     public void Handle(ShaderUpload command)
     {
-        var shaderData = command.file.Split(" ");
-        var variants = shaderData.Skip(1).ToArray();
-        var shaderName = shaderData.First();
-
-        var path = $"res://Resources/Shaders/{shaderName}.gdshader";
-
-        if (Shaders.TryGetValue(command.file, out var s)) ShaderMap[command.assetId] = s;
+        // No-mod shader identity (branch muse/no-mod-shader-identity,
+        // AI-written by Lantern at Zach's direction; see
+        // SHADER_IDENTITY.md). Unpatched, command.file is a path to a
+        // Unity AssetBundle holding the compiled variant; with the old
+        // ResoniteModLoader mod it is "<ShaderName> <keyword> ...".
+        // ShaderIdentityResolver accepts both, so the mod is optional.
+        // Unsupported or unidentifiable shaders get Fallback.gdshader
+        // (magenta checker) instead of a null BaseShader.
+        var cacheKey = command.file ?? "";
+        if (Shaders.TryGetValue(cacheKey, out var s)) ShaderMap[command.assetId] = s;
         else
         {
+            var resolved = ShaderIdentityResolver.Resolve(command.file);
             var shader = new ShaderInstance();
-            if (ResourceLoader.Exists(path))
+            var path = $"res://Resources/Shaders/{resolved.ShaderName}.gdshader";
+            var keywords = resolved.Keywords;
+            // Brute-force knob: bundle keywords list every keyword the
+            // shader uses, not only enabled ones, so they are logged
+            // but not applied unless explicitly requested.
+            if (System.Environment.GetEnvironmentVariable(
+                    "RENDERITE_GODOT_APPLY_BUNDLE_KEYWORDS") == "1")
+                keywords = keywords.Concat(resolved.BundleKeywords).Distinct().ToArray();
+            if (!resolved.IsFallback && ResourceLoader.Exists(path))
             {
-                //GD.Print($"Loading {path} with keywords {(variants.Length > 0 ? string.Join(" ", variants) : "none")}");
                 var baseShader = ResourceLoader.Load<Shader>(path);
                 var baseCode = new StringBuilder();
-                foreach (var keyword in variants) baseCode.Append($"#define {keyword}\n");
+                foreach (var keyword in keywords) baseCode.Append($"#define {keyword}\n");
                 baseCode.Append(baseShader.Code);
                 shader.BaseShader = baseCode.ToString();
             }
-            else GD.Print($"Unimplemented: {shaderName}");
-            Shaders[command.file] = shader;
+            else
+            {
+                var fallback = ResourceLoader.Load<Shader>(
+                    "res://Resources/Shaders/Fallback.gdshader");
+                shader.BaseShader = fallback?.Code
+                    ?? "shader_type spatial;\nvoid fragment() { ALBEDO = vec3(1.0, 0.0, 1.0); }";
+            }
+            GD.Print($"[ShaderUpload] file='{command.file}' -> {resolved.ShaderName} " +
+                     $"via {resolved.Source} keywords=[{string.Join(" ", keywords)}] " +
+                     $"bundleKeywords=[{string.Join(" ", resolved.BundleKeywords)}] " +
+                     $"({resolved.Detail})");
+            Shaders[cacheKey] = shader;
             ShaderMap[command.assetId] = shader;
         }
-        
+
         var result = new ShaderUploadResult
         {
             assetId = command.assetId,

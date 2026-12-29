@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Standalone check for the no-mod shader identity resolver.
+       AI-written (Lantern, a Muse Spark agent) at Zach's direction,
+       2026-12-28. Compiles only the resolver and this harness:
+       no Godot, no Renderite.Shared, no Resonite needed.
+       Run it with dotnet run on this project file. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Source\Assets\ShaderIdentityResolver.cs"
+             Link="ShaderIdentityResolver.cs" />
+  </ItemGroup>
+</Project>

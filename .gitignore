@@ -9,3 +9,6 @@
 
 # Renderite libraries (absolutely proprietary)
 Renderite/
+# Standalone check harness build output
+Tests/**/bin/
+Tests/**/obj/
