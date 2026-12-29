@@ -1,6 +1,9 @@
 shader_type spatial;
 
 #include "res://Resources/ShaderIncs/ResoniteBlendMode.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteZTestMode.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 
 ColorTexture2DWhite(MainTex)
@@ -16,7 +19,11 @@ STData(DetailAlbedoMap)
 MapTexture2DZero(DetailNormalMap)
 
 uniform vec4 _Color = vec4(1,1,1,1);
-uniform float _Metallic = 1.0;
+// Default 0, not 1: resolite's PBS translation defaults
+// metallic to 0 when no map/scalar says otherwise. A
+// default of 1 turned every surface whose _Metallic
+// scalar had not landed into grey metal (MATERIALS.md).
+uniform float _Metallic = 0.0;
 uniform float _Glossiness = 0.5;
 uniform float _Cutoff = 0.5f;
 uniform vec4 _EmissionColor = vec4(0,0,0,1);
@@ -37,6 +44,9 @@ void fragment()
     #endif
     
     vec4 albedo = _Color * SampleSTTexture(MainTex, uv);
+    #ifdef _VERTEXCOLORS
+    albedo *= COLOR;
+    #endif
     #ifdef _DETAIL_MULX2
     albedo *= SampleSTTexture(DetailAlbedoMap, uv);
     #endif

@@ -61,7 +61,7 @@ void fragment()
 #endif
 	
 #ifdef ALPHA_TEST
-	if (c.a - Cutoff <= 0.0)
+	if (c.a - _Cutoff <= 0.0)
 		discard;
 #endif
 

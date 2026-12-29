@@ -43,6 +43,13 @@ public sealed class ResolvedShader
 {
     /// <summary>Library shader name, e.g. "PBSMetallic". "Fallback" if unknown.</summary>
     public string ShaderName = "Fallback";
+    /// <summary>
+    /// The host shader's own name before family approximation,
+    /// e.g. "pbsvertexcolormetallic" approximated by PBSMetallic.
+    /// Material keyword inference reads variant hints (vertex
+    /// colors, overlay) from this. Empty when unknown.
+    /// </summary>
+    public string OriginalName = "";
     /// <summary>Keywords safe to turn into #define lines.</summary>
     public string[] Keywords = Array.Empty<string>();
     /// <summary>
@@ -175,6 +182,7 @@ public static class ShaderIdentityResolver
         if (modName != null && tokens.Skip(1).All(t => KeywordToken.IsMatch(t)))
         {
             result.ShaderName = modName;
+            result.OriginalName = tokens[0];
             result.Keywords = tokens.Skip(1).ToArray();
             result.Source = tokens.Length > 1 ? "mod-format" : "bare-name";
             result.IsFallback = false;
@@ -206,6 +214,7 @@ public static class ShaderIdentityResolver
         if (native != null && !string.IsNullOrWhiteSpace(native.Name))
         {
             result.BundleKeywords = native.KeywordsPresent ?? Array.Empty<string>();
+            result.OriginalName = native.Name;
             var nativeHit = MatchLibrary(native.Name);
             var variantNote = string.IsNullOrEmpty(native.Variant)
                 ? "" : $" variant {native.Variant}";
@@ -281,6 +290,7 @@ public static class ShaderIdentityResolver
                 if (approx != null)
                 {
                     result.ShaderName = approx;
+                    result.OriginalName = leaf;
                     result.Source = "bundle-family-approximation";
                     result.IsFallback = false;
                     result.Detail = $"unported '{leaf}' approximated by {approx}";
@@ -300,6 +310,7 @@ public static class ShaderIdentityResolver
         if (approxFromName != null && fileName.Any(char.IsLetter))
         {
             result.ShaderName = approxFromName;
+            result.OriginalName = fileName;
             result.Source = "path-family-approximation";
             result.IsFallback = false;
             result.Detail = $"unreadable path, '{fileName}' approximated by {approxFromName}";

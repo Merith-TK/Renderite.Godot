@@ -12,6 +12,8 @@ shader_type spatial;
 // reflects the scene sky/probes, not the host's cubemap.
 
 #include "res://Resources/ShaderIncs/ResoniteBlendMode.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 
 uniform vec4 _Color : source_color = vec4(1.0);

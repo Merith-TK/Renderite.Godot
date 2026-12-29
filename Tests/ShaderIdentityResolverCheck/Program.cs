@@ -200,5 +200,71 @@ try
 }
 catch (Exception e) { failures++; Console.WriteLine($"FAIL native threw: {e.Message}"); }
 
+
+// 19. Material keyword inference (MATERIALS.md): feature defines
+//     from property presence, the resolite presence signal. This
+//     is what un-whites Unlit without the patches mod.
+void CheckInfer(string label, string[] got, params string[] want)
+{
+    checks++;
+    if (string.Join(" ", got) == string.Join(" ", want))
+        Console.WriteLine($"ok   infer {label}: [{string.Join(" ", got)}]");
+    else
+    {
+        failures++;
+        Console.WriteLine($"FAIL infer {label}: got [{string.Join(" ", got)}] want [{string.Join(" ", want)}]");
+    }
+}
+string[] Infer(string shader, string original, string[] textures,
+               string[] values, bool cutout = false, bool outline = false) =>
+    MaterialKeywordInference.Infer(shader, original,
+        new HashSet<string>(textures), new HashSet<string>(values),
+        cutout, outline);
+
+// Unlit with texture + color: the white-surface fix.
+CheckInfer("unlit tex+color", Infer("Unlit", "unlit",
+    new[] { "_Tex" }, new[] { "_Color" }), "_COLOR", "_TEXTURE");
+// Unlit with nothing set stays keyword-free (white is correct).
+CheckInfer("unlit empty", Infer("Unlit", "unlit",
+    Array.Empty<string>(), Array.Empty<string>()));
+// Unlit cutout + mask clips; non-cutout mask multiplies.
+CheckInfer("unlit cutout mask", Infer("Unlit", "unlit",
+    new[] { "_Tex", "_MaskTex" }, new[] { "_Color" }, cutout: true),
+    "_ALPHATEST", "_COLOR", "_MASK_TEXTURE_CLIP", "_TEXTURE");
+CheckInfer("unlit mask mul", Infer("Unlit", "overlayunlit",
+    new[] { "_MaskTex" }, Array.Empty<string>()), "_MASK_TEXTURE_MUL");
+// PBS maps by presence; emission only from the map, never from
+// _EmissionColor alone (resolite's flat-white-emission lesson).
+CheckInfer("pbs maps", Infer("PBSMetallic", "pbsmetallic",
+    new[] { "_MainTex", "_BumpMap", "_MetallicGlossMap", "_EmissionMap" },
+    new[] { "_Color", "_Metallic" }),
+    "_EMISSION", "_METALLICGLOSSMAP", "_NORMALMAP");
+CheckInfer("pbs emission color alone", Infer("PBSMetallic", "pbsmetallic",
+    new[] { "_MainTex" }, new[] { "_EmissionColor" }));
+// Vertex-color variant hinted by the original shader name.
+CheckInfer("pbs vertex color", Infer("PBSMetallic",
+    "pbsvertexcolormetallic", new[] { "_MainTex" },
+    Array.Empty<string>()), "_VERTEXCOLORS");
+// Text defaults to MSDF; outline only when asked.
+CheckInfer("text msdf", Infer("TextUnlit", "textunlit",
+    new[] { "_FontAtlas" }, Array.Empty<string>()), "MSDF");
+CheckInfer("ui text outline", Infer("UI_TextUnlit", "ui_textunlit",
+    new[] { "_FontAtlas" }, new[] { "_OutlineSize" }, outline: true),
+    "MSDF", "OUTLINE");
+// UI_Unlit mask + cutout.
+CheckInfer("ui unlit cutout mask", Infer("UI_Unlit", "ui_unlit",
+    new[] { "_MainTex", "_MaskTex" }, Array.Empty<string>(),
+    cutout: true), "ALPHACLIP", "_MASK_TEXTURE_CLIP");
+// Unknown shader infers nothing.
+CheckInfer("unknown shader", Infer("Fresnel", "fresnel",
+    new[] { "_Tex" }, new[] { "_Color" }));
+// OriginalName survives family approximation for inference.
+checks++;
+var vc = ShaderIdentityResolver.Resolve("/cache/whatever", Read,
+    _ => FakeNamed("pbsvertexcolormetallic"));
+if (vc.ShaderName == "PBSMetallic" && vc.OriginalName == "pbsvertexcolormetallic")
+    Console.WriteLine("ok   original name kept through approximation");
+else { failures++; Console.WriteLine($"FAIL original name: {vc.ShaderName} / {vc.OriginalName}"); }
+
 Console.WriteLine($"{checks} checks, {failures} failures");
 return failures == 0 ? 0 : 1;

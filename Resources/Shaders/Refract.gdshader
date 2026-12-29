@@ -12,6 +12,8 @@ shader_type spatial;
 // sampling in this library.
 
 #include "res://Resources/ShaderIncs/ResoniteBlendMode.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 
 render_mode unshaded;

@@ -19,8 +19,18 @@ public class SceneInstance
         set
         {
             if (field == value) return;
-            if (value) UpdateTransform();
             field = value;
+            if (value)
+            {
+                UpdateTransform();
+                // Apply current visibility now: the
+                // visibility-changed signal may have fired while
+                // this instance had no mesh yet, and it is not
+                // replayed. Without this, objects disabled before
+                // their mesh arrived render anyway.
+                if (Base is not null)
+                    RenderingServer.InstanceSetVisible(InstanceRid, Base.IsVisibleInTree());
+            }
         }
     }
 
@@ -34,6 +44,7 @@ public class SceneInstance
         Base = b;
         InstanceRid = RenderingServer.InstanceCreate();
         RenderingServer.InstanceSetScenario(InstanceRid, Main.Scenario);
+        RenderingServer.InstanceSetVisible(InstanceRid, Base.IsVisibleInTree());
         Base.GlobalTransformChanged += BaseOnGlobalTransformChanged;
         Base.VisibilityChanged += OnVisibilityChanged;
         OnInitialize();

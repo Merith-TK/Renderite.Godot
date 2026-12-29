@@ -15,5 +15,7 @@
              Link="ShaderIdentityResolver.cs" />
     <Compile Include="..\..\Source\Assets\NativeShaderIdentity.cs"
              Link="NativeShaderIdentity.cs" />
+    <Compile Include="..\..\Source\Assets\MaterialKeywordInference.cs"
+             Link="MaterialKeywordInference.cs" />
   </ItemGroup>
 </Project>

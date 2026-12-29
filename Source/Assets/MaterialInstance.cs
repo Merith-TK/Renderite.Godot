@@ -5,17 +5,31 @@ using Renderite.Shared;
 
 namespace Renderite.Godot.Source;
 
+// One host material: a RenderingServer material RID plus everything
+// needed to rebuild its shader when state changes.
+//
+// Keyword inference (2026-12-28, see MATERIALS.md): the ported
+// shaders gate texture/color/map sampling behind Unity keywords
+// the patches mod used to supply. Unpatched, no keywords arrive,
+// so Unlit rendered flat white regardless of its texture. This
+// class now tracks which properties the host has set (the same
+// presence signal resolite uses on material records) and asks
+// MaterialKeywordInference for feature defines; when the inferred
+// set changes, the material is rebound to a shader variant with
+// those defines and every cached parameter is reapplied.
 public class MaterialInstance
 {
     public Rid MaterialRid = RenderingServer.MaterialCreate();
-    
+
     public MaterialRenderType Type
     {
         get;
         set
         {
             field = value;
+            _blendConfigured = true;
             UpdateBlendMode();
+            RefreshInferredDefines();
         }
     } = MaterialRenderType.Opaque;
     public float SourceBlendProp
@@ -24,6 +38,7 @@ public class MaterialInstance
         set
         {
             field = value;
+            _blendConfigured = true;
             UpdateBlendMode();
         }
     }
@@ -33,10 +48,12 @@ public class MaterialInstance
         set
         {
             field = value;
+            _blendConfigured = true;
             UpdateBlendMode();
         }
     }
     public bool UseBlendMode;
+    private bool _blendConfigured;
 
     public int RenderPriority
     {
@@ -81,33 +98,93 @@ public class MaterialInstance
             }
         }
         if ((Variant & ShaderVariant.BlendModeMask) == variant) return;
-        //GD.Print($"Changing blend mode: {variant}");
         ChangeBaseShader(variant, ShaderVariant.BlendModeMask);
     }
-    public void SetValue(StringName name, Variant value) => RenderingServer.MaterialSetParam(MaterialRid, name, value);
+
+    // Every parameter the host has set, by name, so a shader rebind
+    // (variant change, inferred-define change, shader change) can
+    // reapply them all. Godot 4.7.2 keeps material params across
+    // material_set_shader (verified in a scratch project), so this
+    // is belt-and-braces, not the fix itself.
+    private readonly Dictionary<StringName, Variant> _paramCache = new();
+    // Property names the host has set, for keyword inference.
+    private readonly HashSet<string> _valuesPresent = new();
+    private readonly HashSet<string> _texturesPresent = new();
+    private bool _outline;
+    private string[] _defines = System.Array.Empty<string>();
+    private string _definesKey = "";
+
+    public void SetValue(StringName name, Variant value)
+    {
+        _paramCache[name] = value;
+        RenderingServer.MaterialSetParam(MaterialRid, name, value);
+        var str = name.ToString();
+        _valuesPresent.Add(str);
+        // Text outline is a value-driven feature, not presence:
+        // outline size or a non-transparent outline color turns it on.
+        if (str == "_OutlineSize" && value.VariantType == global::Godot.Variant.Type.Float && value.AsSingle() > 0f)
+            _outline = true;
+        if (str == "_OutlineColor" && value.VariantType == global::Godot.Variant.Type.Vector4 && value.AsVector4().W > 0f)
+            _outline = true;
+        RefreshInferredDefines();
+    }
+
     public void SetTexture(int id, TextureEntry entry)
     {
-        var name = MaterialManager.PropertyIdMap[id];
-        var str = name.ToString();
+        ApplyTexture(id, entry);
+        var name = MaterialManager.PropertyIdMap[id].ToString();
+        if (entry is not null) _texturesPresent.Add(name);
+        else _texturesPresent.Remove(name);
+
+        if (_textureCache.TryGetValue(id, out var existing) && existing is not null) existing.FlagsChanged -= EntryOnFlagsChanged;
+        _textureCache[id] = entry;
+        if (entry is not null) entry.FlagsChanged += EntryOnFlagsChanged;
+        RefreshInferredDefines();
+    }
+    private void ApplyTexture(int id, TextureEntry entry)
+    {
+        var str = MaterialManager.PropertyIdMap[id].ToString();
         var rid = entry?.Rid ?? new Rid();
         RenderingServer.MaterialSetParam(MaterialRid, $"{str}_Nearest", rid);
         RenderingServer.MaterialSetParam(MaterialRid, $"{str}_Linear", rid);
         RenderingServer.MaterialSetParam(MaterialRid, $"{str}_Anisotropic", rid);
         RenderingServer.MaterialSetParam(MaterialRid, $"{str}_Flags", entry is not null ? ((int)entry.Flags) : 0);
-
-        if (_textureCache.TryGetValue(id, out var existing) && existing is not null) existing.FlagsChanged -= EntryOnFlagsChanged;
-        _textureCache[id] = entry;
-        if (entry is not null) entry.FlagsChanged += EntryOnFlagsChanged;
     }
     private void EntryOnFlagsChanged(TextureEntry obj)
     {
         var ids = _textureCache.Where(i => i.Value == obj).Select(i => i.Key);
         foreach (var id in ids)
         {
-            var name = MaterialManager.PropertyIdMap[id];
-            var str = name.ToString();
+            var str = MaterialManager.PropertyIdMap[id].ToString();
             RenderingServer.MaterialSetParam(MaterialRid, $"{str}_Flags", (int)obj.Flags);
         }
+    }
+
+    // Recompute inferred defines from property presence; rebind the
+    // shader only when the set actually changed, so a steady stream
+    // of property updates costs one set comparison each.
+    private void RefreshInferredDefines()
+    {
+        if (Shader is null) return;
+        var defines = MaterialKeywordInference.Infer(
+            Shader.Name, Shader.OriginalName,
+            _texturesPresent, _valuesPresent,
+            Type == MaterialRenderType.TransparentCutout, _outline);
+        var key = string.Join(",", defines);
+        if (key == _definesKey) return;
+        Shader.Return(Variant, _definesKey);
+        _defines = defines;
+        _definesKey = key;
+        RenderingServer.MaterialSetShader(MaterialRid, Shader.GetShader(Variant, _defines));
+        ReapplyParams();
+    }
+
+    private void ReapplyParams()
+    {
+        foreach (var (name, value) in _paramCache)
+            RenderingServer.MaterialSetParam(MaterialRid, name, value);
+        foreach (var (id, entry) in _textureCache)
+            ApplyTexture(id, entry);
     }
 
     public ShaderInstance Shader
@@ -116,56 +193,47 @@ public class MaterialInstance
         set
         {
             if (field == value) return;
-            field?.Return(Variant);
+            field?.Return(Variant, _definesKey);
             field = value;
-            UseBlendMode = false;
-            RenderingServer.MaterialSetShader(MaterialRid, field?.GetShader(Variant) ?? new Rid());
-            //_paramCache.Clear();
-            foreach (var entry in _textureCache.Where(i => i.Value is not null)) entry.Value.FlagsChanged -= EntryOnFlagsChanged;
-            _textureCache.Clear();
+            // Blend state belongs to the material, not the shader:
+            // keep it across a shader change instead of silently
+            // reverting to opaque until the host resends it.
+            UseBlendMode = _blendConfigured;
+            _defines = System.Array.Empty<string>();
+            _definesKey = "";
+            RenderingServer.MaterialSetShader(MaterialRid,
+                field?.GetShader(Variant, _defines) ?? new Rid());
+            // Textures and params stay cached across the change;
+            // the old code cleared the texture cache here, which
+            // dropped flag updates and any texture the host did
+            // not resend after SetShader.
+            ReapplyParams();
+            UpdateBlendMode();
+            RefreshInferredDefines();
         }
     }
     public bool Instantiated;
-    
+
     public ShaderVariant Variant;
 
-    //public Dictionary<int, Variant> _paramCache = new();
     public Dictionary<int, TextureEntry> _textureCache = new();
-
-    /*
-    private Rid _currentShader;
-    private void ChangeShader(Rid shaderRid)
-    {
-        if (MaterialRid == new Rid()) return;
-        if (shaderRid == new Rid() || _currentShader == new Rid())
-        {
-            RenderingServer.MaterialSetShader(MaterialRid, shaderRid);
-            _currentShader = shaderRid;
-            return;
-        }
-        var list = RenderingServer.GetShaderParameterList(_currentShader).Select(i => i["name"].AsStringName()).Select(i => (i, RenderingServer.MaterialGetParam(MaterialRid, i))).ToArray();
-        RenderingServer.MaterialSetShader(MaterialRid, shaderRid);
-        foreach (var param in list) RenderingServer.MaterialSetParam(MaterialRid, param.Item1, param.Item2);
-        _currentShader = shaderRid;
-    }
-    */
 
     public void ChangeBaseShader(ShaderVariant value, ShaderVariant mask)
     {
         var oldVariant = Variant;
         var newVariant = (Variant & (~mask)) | (value & mask);
         if (oldVariant == newVariant) return;
-        //GD.Print($"Changing shader variant. Old: {oldVariant:X} New: {newVariant:X}");
         Variant = newVariant;
-        RenderingServer.MaterialSetShader(MaterialRid, Shader.GetShader(Variant));
-        Shader.Return(oldVariant);
+        if (Shader is null) return;
+        RenderingServer.MaterialSetShader(MaterialRid, Shader.GetShader(Variant, _defines));
+        Shader.Return(oldVariant, _definesKey);
+        ReapplyParams();
     }
 
     //TODO: apparently frooxengine just doesn't remove materials? uhhhhhhh?
     private void Cleanup()
     {
         RenderingServer.FreeRid(MaterialRid);
-        //_paramCache.Clear();
         foreach (var entry in _textureCache) entry.Value.FlagsChanged -= EntryOnFlagsChanged;
         _textureCache.Clear();
     }

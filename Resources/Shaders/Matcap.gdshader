@@ -12,6 +12,8 @@ shader_type spatial;
 // host actually sets carries the image).
 
 #include "res://Resources/ShaderIncs/ResoniteBlendMode.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteCullMode.gdshaderinc"
+#include "res://Resources/ShaderIncs/ResoniteZWriteMode.gdshaderinc"
 #include "res://Resources/ShaderIncs/ResoniteIncludes.gdshaderinc"
 
 render_mode unshaded;

@@ -31,7 +31,7 @@ public static class ImageHelpers
                     newData[i + 2] = data[i + 1];
                     newData[i + 3] = data[i + 2];
                 }
-                return Image.CreateFromData(width, height, false, toGodot, newData);
+                return Image.CreateFromData(width, height, false, Image.Format.Rgba8, newData);
             }
             case TextureFormat.BGRA32:
             {
@@ -43,7 +43,7 @@ public static class ImageHelpers
                     newData[i + 2] = data[i + 0];
                     newData[i + 3] = data[i + 3];
                 }
-                return Image.CreateFromData(width, height, false, toGodot, newData);
+                return Image.CreateFromData(width, height, false, Image.Format.Rgba8, newData);
             }
             case TextureFormat.ARGBHalf:
             {
@@ -59,7 +59,7 @@ public static class ImageHelpers
                     newData[i + 6] = data[i + 4];
                     newData[i + 7] = data[i + 5];
                 }
-                return Image.CreateFromData(width, height, false, toGodot, newData);
+                return Image.CreateFromData(width, height, false, Image.Format.Rgbah, newData);
             }
             case TextureFormat.BGR565: //TODO: swizzling this one is a bit harder, since we need to swizzle individual bits
             default: return Image.CreateEmpty(width, height, false, Image.Format.Dxt5);
