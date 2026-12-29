@@ -20,7 +20,6 @@ public static class ResoniteInstall
     private const string AppId = "2519830";
     private const string HostName = "Renderite.Host.dll";
     private const string ModLoader = "Libraries/ResoniteModLoader.dll";
-    private const string ModName = "Renderite.Godot.Patches.dll";
     private const string SettingsPath = "user://startup.cfg";
     private const string Section = "resonite";
 
@@ -123,7 +122,7 @@ public static class ResoniteInstall
     }
 
     /// <summary>
-    /// Adds the mod loader to the arguments for Resonite, unless there's one already or it's unwanted
+    /// Adds the mod loader to the arguments for Resonite if the user has it, for their mods. This program doesn't need it
     /// </summary>
     public static string[] AddModLoader(string resonite, string[] arguments)
     {
@@ -134,17 +133,10 @@ public static class ResoniteInstall
     }
 
     /// <summary>
-    /// Tells the user about everything that makes the game look wrong
+    /// Tells the user if Resonite changed since this program was made
     /// </summary>
     public static void Check(string resonite)
     {
-        if (!File.Exists(Path.Combine(resonite, ModLoader)) && !File.Exists(Path.Combine(resonite, "ResoniteModLoader.dll")))
-            Tell("ResoniteModLoader isn't installed. Without it most things in the game look wrong.\n\n" +
-                "Get it from https://github.com/resonite-modding-group/ResoniteModLoader and start this program again.");
-        else if (!File.Exists(Path.Combine(resonite, "rml_mods", ModName)))
-            Tell($"The mod {ModName} isn't installed. Without it most things in the game look wrong.\n\n" +
-                $"Copy it from this program's \"mod\" folder to {Path.Combine(resonite, "rml_mods")} and start this program again.");
-
         //the host and the renderer have to agree about the messages between them, and don't check that themselves
         var own = GetCommit(typeof(Renderite.Shared.RendererInitData).Assembly.GetCustomAttributes(false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion);

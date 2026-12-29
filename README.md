@@ -2,17 +2,22 @@
 
 A work-in-progress alternative rendering frontend for Resonite.
 
-[Uses Godot 4.5 .NET](https://godotengine.org/releases/4.5/)
+[Uses Godot 4.8 .NET](https://godotengine.org/releases/4.8/)
 
-[Requires a ResoniteModloader mod to fix shaders](https://github.com/Frozenreflex/Renderite.Godot.Patches)
+Mods aren't needed. If you have [ResoniteModLoader](https://github.com/resonite-modding-group/ResoniteModLoader), it's loaded for your other mods.
 
 ## Building and running
-If you have a Resonite prerelease install inside the default steamapps directory (`~/.local/share/Steam/steamapps/common/Resonite` on Linux or `C:\Program Files (x86)\Steam\steamapps\common\Resonite` on Windows) it should work out of the box. Otherwise you'll have to add your path inside `Renderite.Godot.csproj` and modify your launch args by adding `--resonitepath <path>` at the beginning (Debug -> Customize Run Instances if running in the editor).
+Open the project in Godot and run it. Resonite is found in your Steam libraries, otherwise add `--resonitepath <path>` at the beginning of the launch args (Debug -> Customize Run Instances). Without VR, start it with `--xr-mode off` and Resonite with `-Screen`.
+
+The libraries it's built with come from Resonite if its folder is in `Renderite.Godot.csproj`, and from NuGet if it isn't.
 
 You can also change the dotnet executable with `--executable <path>`. Resonite args are specified after `--resoniteargs`.
 
 ### Run Renderite.Host.dll separately
 By default Renderite.Godot handles launching Resonite for you. If you'd like to launch it independently you can use `--noautolaunch`, which will simply print out the shmprefix you have to give to Renderite.Host.dll:
 ```
-dotnet Renderite.Host.dll -shmprefix <prefix here> -LoadAssembly Libraries/ResoniteModLoader.dll
+dotnet Renderite.Host.dll -shmprefix <prefix here>
 ```
+
+## Releases
+`tools/package/package.py` makes the downloads from a commit: a zip and an installer for Windows, a tar.gz for Linux. Pushing a tag like `v0.1.0-alpha.1` does the same on GitHub and makes a draft release, which has to be published by hand. If Resonite updates `Renderite.Shared`, change its version in `Renderite.Godot.csproj`.

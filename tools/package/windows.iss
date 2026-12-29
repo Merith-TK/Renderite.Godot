@@ -1,7 +1,6 @@
 ; Inno Setup 6. Started by package.py, which sets Version, Number and Files
 #define Name "Renderite.Godot"
 #define Program "Renderite.Godot.exe"
-#define Mod "Renderite.Godot.Patches.dll"
 
 [Setup]
 AppId={{6B0B5C0E-0C0B-4C53-9E55-5D0F6E1C7A42}
@@ -29,7 +28,6 @@ Type: filesandordirs; Name: "{app}\data_Renderite.Godot_windows_x86_64"
 
 [Files]
 Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
-Source: "{#Files}\mod\{#Mod}"; DestDir: "{code:GetResonite}\rml_mods"; Flags: ignoreversion
 
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -41,8 +39,6 @@ Name: "{autodesktop}\{#Name} (VR)"; Filename: "{app}\{#Program}"; Parameters: "-
 Name: "{autodesktop}\{#Name} (Desktop only)"; Filename: "{app}\{#Program}"; Parameters: "--xr-mode off --resonitepath ""{code:GetResonite}"" --resoniteargs -Screen"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Code]
-const
-  LoaderPage = 'https://github.com/resonite-modding-group/ResoniteModLoader#installation';
 var
   ResonitePage: TInputDirWizardPage;
 
@@ -99,7 +95,7 @@ end;
 procedure InitializeWizard;
 begin
   ResonitePage := CreateInputDirPage(wpWelcome, 'Resonite', 'Where is Resonite installed?',
-    'Renderite.Godot starts Resonite from this folder, and a mod that it needs is copied to its "rml_mods" folder.', False, '');
+    'Renderite.Godot starts Resonite from this folder. Nothing in it is changed.', False, '');
   ResonitePage.Add('');
   { /RESONITE="folder" is for silent installs }
   ResonitePage.Values[0] := ExpandConstant('{param:RESONITE|}');
@@ -120,16 +116,4 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   if not IsResonite(ResonitePage.Values[0]) then Result := 'Resonite wasn''t found.';
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-var
-  Error: Integer;
-begin
-  if (CurStep = ssPostInstall)
-    and not FileExists(GetResonite('') + '\Libraries\ResoniteModLoader.dll')
-    and not FileExists(GetResonite('') + '\ResoniteModLoader.dll') then
-    if SuppressibleMsgBox('ResoniteModLoader isn''t installed yet. Without it most things in the game look wrong.' + #13#10#13#10 +
-      'Open the page with the instructions now?', mbConfirmation, MB_YESNO, IDNO) = IDYES then
-      ShellExec('open', LoaderPage, '', '', SW_SHOWNORMAL, ewNoWait, Error);
 end;
