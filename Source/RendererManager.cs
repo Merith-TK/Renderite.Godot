@@ -45,6 +45,8 @@ public partial class RendererManager : Node
     {
         base._Ready();
         Instance = this;
+        //godot would close with the window, while the host still saves worlds and settings
+        GetTree().AutoAcceptQuit = false;
         RenderingServer.FramePreDraw += OnFramePreDraw;
         var args = OS.GetCmdlineArgs();
 
@@ -106,7 +108,9 @@ public partial class RendererManager : Node
     {
         if (what == NotificationWMCloseRequest)
         {
-            RequestShutdown();
+            //like in unity: the host saves and then sends RendererShutdown. asked a second time, it stops waiting for uploads
+            if (_initFinalized) RequestShutdown();
+            else GetTree().Quit();
         }
     }
 
