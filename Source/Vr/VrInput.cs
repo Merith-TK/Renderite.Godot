@@ -423,7 +423,7 @@ public class VrInput
             var original = wrist;
             if (steam) wrist = CorrectWrist(wrist, Joint(XRHandTracker.HandJoint.MiddleFingerMetacarpal).Origin, Joint(XRHandTracker.HandJoint.PinkyFingerMetacarpal).Origin);
             (_hand.wristPosition, _hand.wristRotation) = Convert(wrist);
-            if (steam && !_wristChecked && _state is IndexControllerState { isTracking: true }) CheckWrist(original, wrist);
+            if (steam && !_wristChecked && _state is { isTracking: true } && _profile.EndsWith("index_controller")) CheckWrist(original, wrist);
             var toWrist = wrist.AffineInverse();
             //both lists have thumb to little finger, from the wrist to the tip, the thumb without an intermediate segment
             for (var i = 0; i < Segments; i++)
