@@ -129,8 +129,9 @@ if (nativePbs.Keywords.Length == 0 && nativePbs.BundleKeywords.Length == 1
     && nativePbs.Detail.Contains("00000040"))
     Console.WriteLine("ok   rust-unityfs keywords reported not applied, variant in detail");
 else { failures++; Console.WriteLine("FAIL rust-unityfs keyword/variant handling"); }
-// 16. Rust parser identifies an unported shader (the real sample was
-//     fresnel): identity known, still magenta, detail says so.
+// 16. Rust parser identifies fresnel (the real sample): now an
+//     explicit approximation (Fresnel.gdshader), not magenta. The
+//     source string must keep saying approximation, never exact.
 NativeIdentity FakeFresnel(string path) => new NativeIdentity
 {
     Name = "fresnel",
@@ -141,11 +142,44 @@ NativeIdentity FakeFresnel(string path) => new NativeIdentity
     Detail = "container entry in decompressed UnityFS payload",
 };
 var fresnel = ShaderIdentityResolver.Resolve("/cache/whatever", Read, FakeFresnel);
-Check("rust-unityfs fresnel unported fallback", fresnel, "Fallback", "fallback", fallback: true);
+Check("rust-unityfs fresnel approximation", fresnel, "Fresnel",
+    "rust-unityfs-family-approximation");
 checks++;
 if (fresnel.Detail.Contains("fresnel") && fresnel.BundleKeywords.Length == 2)
-    Console.WriteLine("ok   fresnel identity in detail despite fallback");
+    Console.WriteLine("ok   fresnel identity in detail");
 else { failures++; Console.WriteLine("FAIL fresnel detail"); }
+
+// 16b. Every explicit approximation from the 90-bundle inventory
+//      resolves through the Rust path to its stand-in shader, logged
+//      as approximation. Truly unknown names still fall back.
+NativeIdentity FakeNamed(string name) => new NativeIdentity
+{
+    Name = name,
+    Container = $"assets/staging/0/standalonewindows64/abc_00000000/{name}.shader",
+    Variant = "00000000",
+    KeywordsPresent = Array.Empty<string>(),
+    UnityVersion = "2019.4.19f1",
+    Detail = "container entry in decompressed UnityFS payload",
+};
+foreach (var (bundleName, standIn) in new[]
+{
+    ("overlayfresnel", "Fresnel"), ("wireframe", "Wireframe"),
+    ("wireframedoublesided", "Wireframe"), ("matcap", "Matcap"),
+    ("projection360", "Projection360"),
+    ("proceduralskybox", "ProceduralSkybox"),
+    ("reflection", "Reflection"), ("refract", "Refract"),
+    ("blur_perobject", "Blur"), ("legacycirclesegment", "UI_Unlit"),
+})
+{
+    Check($"explicit approximation {bundleName}",
+        ShaderIdentityResolver.Resolve("/cache/whatever", Read,
+            _ => FakeNamed(bundleName)),
+        standIn, "rust-unityfs-family-approximation");
+}
+Check("rust-unityfs unknown still fallback",
+    ShaderIdentityResolver.Resolve("/cache/whatever", Read,
+        _ => FakeNamed("totally_unknown_thing")),
+    "Fallback", "fallback", fallback: true);
 // 17. Native line parsing (the C ABI contract), good and bad shapes.
 checks++;
 var parsed = NativeShaderIdentity.ParseLine(

@@ -110,12 +110,38 @@ public static class ShaderIdentityResolver
         return LibraryShaders.FirstOrDefault(s => Normalize(s) == norm);
     }
 
+    // Explicit approximations, from the 90-bundle inventory in
+    // SHADER_IDENTITY.md: unported shaders whose semantics are simple
+    // enough for an honest stand-in shader in Resources/Shaders/
+    // (Fresnel, Wireframe, Matcap, Projection360, ProceduralSkybox,
+    // Reflection, Refract — each file says APPROXIMATION, not port)
+    // or an existing cousin (Blur, UI_Unlit). Keys are Normalize()d
+    // bundle names. These are deliberately NOT in LibraryShaders:
+    // resolving through here logs as an approximation, never as an
+    // exact port.
+    private static readonly Dictionary<string, string> ExplicitApproximations = new()
+    {
+        ["fresnel"] = "Fresnel",
+        ["overlayfresnel"] = "Fresnel",
+        ["wireframe"] = "Wireframe",
+        ["wireframedoublesided"] = "Wireframe",
+        ["matcap"] = "Matcap",
+        ["projection360"] = "Projection360",
+        ["proceduralskybox"] = "ProceduralSkybox",
+        ["reflection"] = "Reflection",
+        ["refract"] = "Refract",
+        ["blurperobject"] = "Blur",
+        ["legacycirclesegment"] = "UI_Unlit",
+    };
+
     // Family approximation: an unported shader that is clearly a PBS or
     // unlit variant renders recognizably through a cousin instead of
     // magenta. This is a brute-force readability choice, logged as such.
     private static string ApproximateFamily(string candidate)
     {
         var norm = Normalize(candidate);
+        if (ExplicitApproximations.TryGetValue(norm, out var explicitHit))
+            return explicitHit;
         if (norm.StartsWith("pbs")) return "PBSMetallic";
         if (norm.StartsWith("ui") && norm.Contains("text")) return "UI_TextUnlit";
         if (norm.StartsWith("ui")) return "UI_Unlit";

@@ -205,9 +205,9 @@ rather than a GDExtension, because the renderer is already a Godot
 .NET project and C# can load a cdylib directly. Missing library or
 unparseable bundle returns null and the resolver falls through to the
 strings scan, then the magenta fallback; identity recovery can never
-crash the renderer. Fresnel itself is not in the hand-ported library
-yet, so that one shader still renders magenta, now with its name in
-the log instead of silence.
+crash the renderer. Fresnel itself was not in the hand-ported library
+at that point, so that one shader still rendered magenta, with its
+name in the log instead of silence (see inventory section below).
 
 Tests: Rust unit tests 4/4 (non-UnityFS rejection, truncated bundle,
 variant suffix, synthetic payload); CLI against the real sample
@@ -217,6 +217,148 @@ faked Rust results and missing-library behavior. The full Godot .NET
 project still cannot build in the Linux experiment environment (its
 references come from a Resonite install), so the P/Invoke wiring is
 compile-checked only through the standalone harness, not in the game.
+
+## Inventory: 90 real bundles from one home session (2026-12-28)
+
+Zach collected the 90 shader cache bundles named in his no-mod run
+log (zip 1.55MB; bundles themselves are Resonite game data and are
+not committed — names, variants, and hashes below are the record).
+The Rust CLI parsed all 90 with zero errors. 33 distinct shader
+names. Before this change: 52 bundles exact library matches, 22
+family approximations, 16 magenta fallback. Cross-checked against
+the run log line for line: same names, same statuses. After the
+explicit approximations below: 52 exact, 38 approximation, 0
+fallback **for this inventory** — other worlds will contain other
+shaders, and unknown names still land on the magenta fallback.
+
+| Shader (bundle name) | Bundles | Before | After this change | Variants seen | Container hash segment |
+|---|---:|---|---|---:|---|
+| unlit | 19 | exact Unlit | exact Unlit | 19 | `slj-d-1qomas-okbwdfvlhqrzh8` (staging/53) |
+| pbsmetallic | 18 | exact PBSMetallic | exact PBSMetallic | 18 | `l7mjj-tb5w3jxrflbdyay7aolxy` (staging/28) |
+| ui_unlit | 7 | exact UI_Unlit | exact UI_Unlit | 7 | `_oihxca9di3c5izmq4llkjtsvao` (staging/82) |
+| projection360 | 4 | fallback (magenta) | approx Projection360 | 4 | `aidlwhwjxd0ztqjqjpt7daaldcq` (staging/50) |
+| ui_textunlit | 4 | exact UI_TextUnlit | exact UI_TextUnlit | 4 | `ny0m2vmykp6aixf-ldvhzd_llk8` (staging/81) |
+| fresnel | 3 | fallback (magenta) | approx Fresnel | 3 | `5nt82zfuruvi6zvzg1iluq29wuc` (staging/2) |
+| overlayunlit | 3 | approx Unlit | approx Unlit | 3 | `jvgxtt9uz2u5poqcnnzsvjiqisy` (staging/7) |
+| xstoon2.0 | 3 | approx PBSMetallic | approx PBSMetallic | 3 | `8qlwjeyxctb8ar9prrtesvy-cr8` (staging/0) |
+| pbsintersect | 2 | approx PBSMetallic | approx PBSMetallic | 2 | `nxcoyhc2mleewzoobhr8zr4vyhq` (staging/24) |
+| pbsspecular | 2 | approx PBSMetallic | approx PBSMetallic | 2 | `kgnuo2cv-cwm0nji2rakleogjgy` (staging/41) |
+| pbstriplanar | 2 | approx PBSMetallic | approx PBSMetallic | 2 | `1j8dcz7vcnayszsweb0bpulvpgq` (staging/44) |
+| textunlit | 2 | exact TextUnlit | exact TextUnlit | 2 | `vcbqiynfuzs2c3la15armhdavqy` (staging/79) |
+| blur_perobject | 1 | fallback (magenta) | approx Blur | 1 | `knb82lp7ripptfitvyc1ucqx8hy` (staging/59) |
+| legacycirclesegment | 1 | fallback (magenta) | approx UI_Unlit | 1 | `ggnvs06qdpy8qoghtc1s03mgt88` (staging/76) |
+| matcap | 1 | fallback (magenta) | approx Matcap | 1 | `est8iopqahejjbhgmxcdm1bff5s` (staging/4) |
+| overlayfresnel | 1 | fallback (magenta) | approx Fresnel | 1 | `xb6xnx3i-airt7nrcoh23butn7s` (staging/6) |
+| pbscolorsplat | 1 | approx PBSMetallic | approx PBSMetallic | 1 | `z6mvtfphdcgwbsjvj1q3shygsh8` (staging/10) |
+| pbsdualsidedtransparent | 1 | approx PBSMetallic | approx PBSMetallic | 1 | `t998niqbwnlycodttuzyzqy4tng` (staging/22) |
+| pbsintersectspecular | 1 | approx PBSMetallic | approx PBSMetallic | 1 | `ens5g9zaqrxs_yf6bzqqy6wwayk` (staging/25) |
+| pbslerp | 1 | approx PBSMetallic | approx PBSMetallic | 1 | `98trqimffon9eyrwxlgh5_g3hku` (staging/26) |
+| pbslerpspecular | 1 | approx PBSMetallic | approx PBSMetallic | 1 | `68j57mlkzurol72nsyryc2jxgcs` (staging/27) |
+| pbsrim | 1 | approx PBSMetallic | approx PBSMetallic | 1 | `swgtu8uje0afivkqt-z2ok6awfu` (staging/31) |
+| pbsrimtransparent | 1 | approx PBSMetallic | approx PBSMetallic | 1 | `dqw_ldqmlzdnkwi-xjpcmaxwhcm` (staging/33) |
+| pbsrimtransparentzwrite | 1 | approx PBSMetallic | approx PBSMetallic | 1 | `5bf1afm-cw13jltsn5ped88cycg` (staging/35) |
+| proceduralskybox | 1 | fallback (magenta) | approx ProceduralSkybox | 1 | `lmgpvtw5e0cxcrixjzvl9gw2m1u` (staging/75) |
+| reflection | 1 | fallback (magenta) | approx Reflection | 1 | `oxbuueq6rmsu7iisqt_2uyer3ai` (staging/51) |
+| refract | 1 | fallback (magenta) | approx Refract | 1 | `f9xjuopx-lx72futzxvkipc3spo` (staging/0) |
+| ui_circlesegment | 1 | approx UI_Unlit | approx UI_Unlit | 1 | `0ix8i7ewboanewmdpxc0idd5zku` (staging/80) |
+| unlitdistancelerp | 1 | exact UnlitDistanceLerp | exact UnlitDistanceLerp | 1 | `dp9olfdntuitcsaq2fbzapuq7q8` (staging/78) |
+| uvrect | 1 | exact UVRect | exact UVRect | 1 | `tqn6i8lirokff_1eq2-rflmzkmi` (staging/57) |
+| wireframe | 1 | fallback (magenta) | approx Wireframe | 1 | `kuricpk6tlwokdx5m5guywnwhde` (staging/54) |
+| wireframedoublesided | 1 | fallback (magenta) | approx Wireframe | 1 | `nzwpir5hdsmgu9d8c27ghbvsunu` (staging/55) |
+| xstoon2.0_outlined | 1 | approx PBSMetallic | approx PBSMetallic | 1 | `estoq7-ecdy7mtz_hjdc4owao1u` (staging/1) |
+
+### Variant and container-hash findings
+
+- Every bundle for a given shader shares one container hash segment
+  and one `assets/staging/<n>/` index (table, last column): the
+  hash is stable per shader across all variants seen, e.g.
+  `l7mjj-tb5w3jxrflbdyay7aolxy` for every pbsmetallic variant. That
+  makes the hash segment a second identity key — identity could be
+  recovered from the container path alone even if the `.shader`
+  leaf name were missing, and a name/hash mismatch would be a loud
+  signal something changed upstream. (Note the pbsmetallic hash
+  differs from the WRITING_SHADERS.md source-file hash only in
+  case: `l7mjj-tb5w3jxrflbdyay7aolxy` vs `l7mJJ-tb5w3jxrflBDYaY7aOlxY`
+  — same string lowercased. So the container hash segment is the
+  shader source hash, lowercased, which also explains why fetching
+  it from assets.resonite.com 404s: it identifies the source file
+  inside the shader zip, not a fetchable asset.)
+- Variant suffixes are distinct per bundle in this set: 90 bundles,
+  90 distinct (shader, variant) pairs, no duplicates. Multi-variant
+  shaders and their variant indices:
+
+- unlit: `00000802`, `00002800`, `00002801`, `00002802`, `00002803`, `0000280b`, `00002820`, `00002822`, `0000282a`, `00002a00`, `00002a02`, `00002a03`, `00002a04`, `00002a08`, `00002a0a`, `00002a22`, `00002a2a`, `00002a42`, `00002b22`
+- pbsmetallic: `00000000`, `00000001`, `00000004`, `00000010`, `00000014`, `00000040`, `00000080`, `00000082`, `00000088`, `00000090`, `00000094`, `00000098`, `000000c0`, `000000c8`, `000000d0`, `00000190`, `00000198`, `000001c0`
+- ui_unlit: `00000000`, `00000004`, `00000006`, `0000000c`, `00000014`, `00000044`, `00000054`
+- projection360: `00010a20`, `00020a02`, `00020a08`, `00020a20`
+- ui_textunlit: `00000001`, `00000003`, `00000007`, `00000011`
+- fresnel: `00000000`, `00000040`, `00000440`
+- overlayunlit: `00000140`, `00000150`, `00000151`
+- xstoon2.0: `00000002`, `00000008`, `00000020`
+- pbsintersect: `00000000`, `00000002`
+- pbsspecular: `00000000`, `000002c0`
+- pbstriplanar: `00000040`, `00000041`
+- textunlit: `00000001`, `00000003`
+
+- Variant index vs keyword count: no correlation recoverable from
+  the bundle alone. `keywords_present` is only ever
+  `INSTANCING_ON UNITY_SINGLE_PASS_STEREO` (79 bundles) or
+  `UNITY_SINGLE_PASS_STEREO` (11), regardless of variant value, so
+  the plumbing strings do not encode the variant. The variant
+  values themselves look like keyword bitmasks (small integers,
+  sparse bits: pbsmetallic 0x00..0x1c0, unlit clustered around
+  0x2800/0x2a00), consistent with an index into the host-side
+  `UniqueKeywords` list — bit positions mean nothing without that
+  list. One pattern worth noting: unlit variants almost all carry
+  bits 0x800/0x2000/0x2800, suggesting a few keywords are nearly
+  always on for that shader; decoding which still needs the list.
+
+### Explicit approximations added from this inventory
+
+The 11 fallback names (16 bundles) all have simple semantics, so
+each got an honest stand-in, logged as approximation and never as
+an exact port. New shader files in `Resources/Shaders/`, each
+headed APPROXIMATION with its guesses stated: `Fresnel` (fresnel,
+overlayfresnel — rim glow from view angle), `Wireframe` (wireframe,
+wireframedoublesided — Godot wireframe render mode; Forward+/Mobile
+only, Compatibility draws solid without
+`set_debug_generate_wireframes`), `Matcap` (view-normal texture
+sample; declares both `_MainTex` and `_Tex` since the host property
+name is unverified), `Projection360` (equirect panorama by world
+view direction; same dual-texture guess), `ProceduralSkybox`
+(gradient sky, Unity-style property names guessed), `Reflection`
+(Godot environment reflection via metallic/low-roughness; not the
+host cubemap), `Refract` (screen offset by normal, fixed strength).
+Two names map to existing cousins: `blur_perobject` to `Blur`,
+`legacycirclesegment` to `UI_Unlit`. The mapping table lives in
+`ShaderIdentityResolver.ExplicitApproximations`; these names are
+deliberately not in `LibraryShaders`, so logs keep saying
+approximation.
+
+Still only approximated, ranked by frequency in this inventory, for
+real porting work later: xstoon2.0 (3, currently PBSMetallic — a
+toon ramp is the honest port), overlayunlit (3, Unlit — overlay
+depth behavior lost), pbsintersect / pbsspecular / pbstriplanar
+(2 each, PBSMetallic — specular/triplanar/intersection terms lost),
+then the single-bundle PBS variants (pbslerp, pbslerpspecular,
+pbsrim, pbsrimtransparent, pbsrimtransparentzwrite,
+pbsintersectspecular, pbscolorsplat, pbsdualsidedtransparent),
+xstoon2.0_outlined, and ui_circlesegment (UI_Unlit — circle mask
+lost).
+
+Verification for this change: C# resolver harness 32 checks, 0
+failures (was 21; every explicit mapping checked through the faked
+Rust path, unknown names still fall back); Rust unit tests 4/4; the
+seven new shaders load and render in a scratch Godot 4.8
+Compatibility project with runtime variant defines prepended, no
+shader errors (Fresnel rim visible; Wireframe solid in
+Compatibility as documented above; Forward+ could not be tested in
+the Linux environment, software Vulkan crashes there). In-game
+verification still needs Zach's Windows run: expect zero magenta in
+the same home, with `[ShaderUpload]` lines reading e.g.
+`-> Fresnel via rust-unityfs-family-approximation` and
+`-> Projection360 via rust-unityfs-family-approximation` where the
+wall and sky were magenta before.
 
 ## Bottom line
 
