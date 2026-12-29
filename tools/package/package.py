@@ -21,6 +21,9 @@ def build(options):
         project = os.path.join(work, "project"); os.makedirs(project)
         archive = subprocess.run(["git", "-C", ROOT, "archive", commit], check=True, capture_output=True).stdout
         with tarfile.open(fileobj=io.BytesIO(archive)) as files: files.extractall(project, filter="data")
+        # its library makes godot crash now and then when it closes on linux, and is only for debugging. the C# part stays, it's compiled
+        debug_draw = os.path.join(project, "addons", "debug_draw_3d")
+        os.remove(os.path.join(debug_draw, "debug_draw_3d.gdextension")); shutil.rmtree(os.path.join(debug_draw, "libs"))
         with open(os.path.join(project, "tools", "package", "export_presets.cfg"), encoding="utf-8") as f: presets = f.read()
         number = re.match(r"\d+\.\d+\.\d+", options.version)[0] + ".0"
         with open(os.path.join(project, "export_presets.cfg"), "w", encoding="utf-8", newline="\n") as f: f.write(presets.replace("@NUMBER@", number))
