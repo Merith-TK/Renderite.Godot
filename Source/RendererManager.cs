@@ -26,6 +26,7 @@ public partial class RendererManager : Node
     public Dictionary<int, RenderSpace> Spaces = new();
     public AssetManager AssetManager = new();
 
+    private SkyboxManager _skybox;
     private RendererInitData _initData;
     private bool _initReceived;
     private bool _initFinalized;
@@ -42,6 +43,9 @@ public partial class RendererManager : Node
     {
         base._Ready();
         Instance = this;
+        _skybox = new SkyboxManager(
+            GetNodeOrNull<WorldEnvironment>("../WorldEnvironment"),
+            id => AssetManager.MaterialManager.Materials.GetValueOrDefault(id));
         var args = OS.GetCmdlineArgs();
 
         GD.Print("Starting...");
@@ -191,6 +195,7 @@ public partial class RendererManager : Node
             foreach (var space in Spaces.Values)
                 if (space.IsActive && space.IsOverlay)
                     space.UpdateOverlayPositioning(activeRenderSpace.RootTransform);
+            _skybox.Apply(activeRenderSpace.Id, activeRenderSpace.SkyboxMaterialAssetId);
         }
 
         if (submitData.outputState is not null)
