@@ -6,6 +6,7 @@ using Renderite.Godot.Source.Cameras;
 using Renderite.Godot.Source.Helpers;
 using Renderite.Godot.Source.Scene;
 using Renderite.Godot.Source.Splats;
+using Renderite.Godot.Source.Startup;
 using Renderite.Shared;
 using Renderite.Godot.Source.SharedMemory;
 using Cloudtoid.Interprocess;
@@ -55,11 +56,8 @@ public partial class RendererManager : Node
             GetTree().CallDeferred("quit");
         });
 
-        var resonitePath = OS.HasFeature("windows")
-            ? @"C:\Program Files (x86)\Steam\steamapps\common\Resonite\"
-            : System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile),
-                ".local", "share", "Steam", "steamapps", "common", "Resonite");
-        var dotnetExecutable = "dotnet";
+        string resonitePath = null;
+        string dotnetExecutable = null;
         var launchResonite = true;
         for (var i = 0; i < args.Length; i++)
         {
@@ -90,7 +88,8 @@ public partial class RendererManager : Node
             }
         }
 
-        AssetManager.TextureManager.Videos.ResonitePath = resonitePath;
+        resonitePath = ResoniteInstall.Find(resonitePath);
+        AssetManager.TextureManager.Videos.ResonitePath = resonitePath ?? "";
         if (!launchResonite)
         {
             GD.Print(
@@ -98,8 +97,24 @@ public partial class RendererManager : Node
             return;
         }
 
-        var resoniteArgs = args.SkipWhile(arg => arg.ToLower() != "--resoniteargs").Skip(1).ToArray().Join(" ");
-        _bootstrapper.LaunchResonite(resonitePath, dotnetExecutable, resoniteArgs);
+        var resoniteArgs = args.SkipWhile(arg => arg.ToLower() != "--resoniteargs").Skip(1).ToArray();
+        void Launch(string path)
+        {
+            ResoniteInstall.Check(path);
+            var (executable, hostArgs) = ResoniteInstall.GetHostCommand(path, dotnetExecutable);
+            _bootstrapper.LaunchResonite(path, executable, hostArgs, ResoniteInstall.AddModLoader(path, resoniteArgs).Join(" "));
+        }
+        if (resonitePath is not null) Launch(resonitePath);
+        else
+            ResoniteInstall.Ask(path =>
+            {
+                if (path is null) GetTree().CallDeferred("quit");
+                else
+                {
+                    AssetManager.TextureManager.Videos.ResonitePath = path;
+                    Launch(path);
+                }
+            });
     }
 
     public override void _Notification(int what)

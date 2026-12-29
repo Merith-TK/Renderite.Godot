@@ -38,14 +38,12 @@ public class Bootstrapper
         GD.Print("Bootstrapper queue created.");
     }
 
-    public void LaunchResonite(string resonitePath, string dotnetExecutable, string resoniteArgs)
+    public void LaunchResonite(string resonitePath, string dotnetExecutable, string hostArgs, string resoniteArgs)
     {
-        var dllPath = System.IO.Path.Combine(resonitePath, "Renderite.Host.dll");
-
         var startInfo = new ProcessStartInfo
         {
             FileName = dotnetExecutable,
-            Arguments = $"\"{dllPath}\" -shmprefix {ShmPrefix} {resoniteArgs} -renderer {Process.GetCurrentProcess().ProcessName}",
+            Arguments = $"{hostArgs} -shmprefix {ShmPrefix} {resoniteArgs} -renderer {Process.GetCurrentProcess().ProcessName}",
             WorkingDirectory = resonitePath,
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -78,7 +76,16 @@ public class Bootstrapper
         };
 
         GD.Print($"Starting Resonite with args {startInfo.Arguments}");
-        _resoniteProcess.Start();
+        try
+        {
+            _resoniteProcess.Start();
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            Startup.ResoniteInstall.Tell($"Resonite can't be started with {dotnetExecutable}: {e.Message}\n\nStart Resonite normally once, it installs the .NET runtime it needs.");
+            _onExit?.Invoke();
+            return;
+        }
         _resoniteProcess.BeginOutputReadLine();
         _resoniteProcess.BeginErrorReadLine();
     }
