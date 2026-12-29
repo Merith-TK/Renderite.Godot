@@ -29,4 +29,9 @@
             <HintPath>$(RenderitePath)Renderite.Renderer_Data/Managed/YellowDogMan.Cloudtoid.Interprocess.dll</HintPath>
         </Reference>
     </ItemGroup>
+    <ItemGroup>
+        <!-- Standalone resolver check harness; not part of the game build. -->
+        <Compile Remove="Tests/**/*.cs" />
+        <None Remove="Tests/**/*" />
+    </ItemGroup>
 </Project>
