@@ -108,7 +108,7 @@ public partial class RendererManager : Node
     {
         if (what == NotificationWMCloseRequest)
         {
-            //like in unity: the host saves and then sends RendererShutdown. asked a second time, it stops waiting for uploads
+            //like in unity: the host saves and then sends RendererShutdown. asked a second time, it closes without waiting for unfinished saves and uploads
             if (_initFinalized) RequestShutdown();
             else GetTree().Quit();
         }
