@@ -1,0 +1,34 @@
+# shader-identity: Rust UnityFS shader-identity parser for the
+# Renderite.Godot no-mod experiment. AI-written by Lantern (a Muse
+# Spark agent) at Zach's direction, 2026-12-28. See SHADER_IDENTITY.md
+# in the repo root for the finding this implements.
+#
+# Shape: plain Rust library (core parse logic, testable without Godot)
+# + a small CLI for receipts + a C ABI cdylib the C# renderer calls via
+# P/Invoke. P/Invoke over GDExtension because the renderer is already a
+# Godot .NET project: C# can DllImport a cdylib directly, no extension
+# registration, no godot crate version coupling. If the renderer ever
+# goes standard-build GDScript, the same library can grow a GDExtension
+# wrapper without touching the parser.
+[package]
+name = "shader-identity"
+version = "0.1.0"
+edition = "2021"
+description = "Recover shader identity (name, container, variant) from a UnityFS AssetBundle path, renderer-side, no host mod"
+license = "LGPL-2.1-or-later"
+
+[lib]
+name = "renderite_shader_identity"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "shader-identity"
+path = "src/main.rs"
+
+[dependencies]
+lz4_flex = "0.14"
+lzma-rust2 = { version = "0.25", default-features = false, features = ["std"] }
+
+[profile.release]
+lto = true
+codegen-units = 1

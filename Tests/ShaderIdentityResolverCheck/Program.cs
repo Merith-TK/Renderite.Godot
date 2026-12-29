@@ -109,5 +109,62 @@ Check("mod-format unknown name fallback",
     ShaderIdentityResolver.Resolve("SomeNewShader _EMISSION", Read),
     "Fallback", "fallback", fallback: true);
 
+// 15. Rust UnityFS parser result (faked): name matched, variant noted,
+//     keywords-present reported not applied.
+NativeIdentity FakeNative(string path) => path == "/cache/real_bundle"
+    ? new NativeIdentity
+    {
+        Name = "pbsmetallic",
+        Container = "assets/staging/2/standalonewindows64/abc_00000040/pbsmetallic.shader",
+        Variant = "00000040",
+        KeywordsPresent = new[] { "INSTANCING_ON" },
+        UnityVersion = "2019.4.19f1",
+        Detail = "container entry in decompressed UnityFS payload",
+    }
+    : null;
+var nativePbs = ShaderIdentityResolver.Resolve("/cache/real_bundle", Read, FakeNative);
+Check("rust-unityfs PBS", nativePbs, "PBSMetallic", "rust-unityfs");
+checks++;
+if (nativePbs.Keywords.Length == 0 && nativePbs.BundleKeywords.Length == 1
+    && nativePbs.Detail.Contains("00000040"))
+    Console.WriteLine("ok   rust-unityfs keywords reported not applied, variant in detail");
+else { failures++; Console.WriteLine("FAIL rust-unityfs keyword/variant handling"); }
+// 16. Rust parser identifies an unported shader (the real sample was
+//     fresnel): identity known, still magenta, detail says so.
+NativeIdentity FakeFresnel(string path) => new NativeIdentity
+{
+    Name = "fresnel",
+    Container = "assets/staging/2/standalonewindows64/abc_00000040/fresnel.shader",
+    Variant = "00000040",
+    KeywordsPresent = new[] { "INSTANCING_ON", "UNITY_SINGLE_PASS_STEREO" },
+    UnityVersion = "2019.4.19f1",
+    Detail = "container entry in decompressed UnityFS payload",
+};
+var fresnel = ShaderIdentityResolver.Resolve("/cache/whatever", Read, FakeFresnel);
+Check("rust-unityfs fresnel unported fallback", fresnel, "Fallback", "fallback", fallback: true);
+checks++;
+if (fresnel.Detail.Contains("fresnel") && fresnel.BundleKeywords.Length == 2)
+    Console.WriteLine("ok   fresnel identity in detail despite fallback");
+else { failures++; Console.WriteLine("FAIL fresnel detail"); }
+// 17. Native line parsing (the C ABI contract), good and bad shapes.
+checks++;
+var parsed = NativeShaderIdentity.ParseLine(
+    "fresnel\tassets/x/fresnel.shader\t00000040\tINSTANCING_ON,UNITY_SINGLE_PASS_STEREO\t2019.4.19f1\tdetail");
+if (parsed != null && parsed.Name == "fresnel" && parsed.Variant == "00000040"
+    && parsed.KeywordsPresent.Length == 2
+    && NativeShaderIdentity.ParseLine("garbage") == null
+    && NativeShaderIdentity.ParseLine("") == null)
+    Console.WriteLine("ok   native line parse");
+else { failures++; Console.WriteLine("FAIL native line parse"); }
+// 18. Missing native library: TryResolve returns null, never throws.
+//     (In this harness no cdylib is present unless built and copied.)
+checks++;
+try
+{
+    var missing = NativeShaderIdentity.TryResolve("/cache/does_not_exist");
+    Console.WriteLine($"ok   native missing/unreadable returns {(missing == null ? "null" : "identity")}, no throw");
+}
+catch (Exception e) { failures++; Console.WriteLine($"FAIL native threw: {e.Message}"); }
+
 Console.WriteLine($"{checks} checks, {failures} failures");
 return failures == 0 ? 0 : 1;

@@ -13,5 +13,7 @@
   <ItemGroup>
     <Compile Include="..\..\Source\Assets\ShaderIdentityResolver.cs"
              Link="ShaderIdentityResolver.cs" />
+    <Compile Include="..\..\Source\Assets\NativeShaderIdentity.cs"
+             Link="NativeShaderIdentity.cs" />
   </ItemGroup>
 </Project>

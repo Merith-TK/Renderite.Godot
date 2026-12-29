@@ -130,7 +130,8 @@ public static class ShaderIdentityResolver
     /// readFile is injectable for tests; default reads from disk and
     /// returns null when the path does not exist or cannot be read.
     /// </summary>
-    public static ResolvedShader Resolve(string file, Func<string, byte[]> readFile = null)
+    public static ResolvedShader Resolve(string file, Func<string, byte[]> readFile = null,
+        Func<string, NativeIdentity> nativeResolve = null)
     {
         var result = new ResolvedShader { RawFile = file ?? "" };
         if (string.IsNullOrWhiteSpace(file))
@@ -165,6 +166,41 @@ public static class ShaderIdentityResolver
             result.Source = "path-stem";
             result.IsFallback = false;
             result.Detail = "shader stem matched from the bundle file name";
+            return result;
+        }
+
+        // Shape 3a: the Rust UnityFS parser (native/shader-identity).
+        // Real bundles are LZMA/LZ4-compressed, so identity strings are
+        // not in the clear; decompressing first is the whole point.
+        // Null (library missing, bundle unreadable) falls through to
+        // the strings scan below, then to the magenta fallback.
+        NativeIdentity native = null;
+        try { native = (nativeResolve ?? NativeShaderIdentity.TryResolve)(trimmed); }
+        catch { /* native identity is best-effort, never fatal */ }
+        if (native != null && !string.IsNullOrWhiteSpace(native.Name))
+        {
+            result.BundleKeywords = native.KeywordsPresent ?? Array.Empty<string>();
+            var nativeHit = MatchLibrary(native.Name);
+            var variantNote = string.IsNullOrEmpty(native.Variant)
+                ? "" : $" variant {native.Variant}";
+            if (nativeHit != null)
+            {
+                result.ShaderName = nativeHit;
+                result.Source = "rust-unityfs";
+                result.IsFallback = false;
+                result.Detail = $"Rust UnityFS parser: container '{native.Container}'{variantNote}";
+                return result;
+            }
+            var nativeApprox = ApproximateFamily(native.Name);
+            if (nativeApprox != null)
+            {
+                result.ShaderName = nativeApprox;
+                result.Source = "rust-unityfs-family-approximation";
+                result.IsFallback = false;
+                result.Detail = $"Rust UnityFS parser: unported '{native.Name}'{variantNote} approximated by {nativeApprox}";
+                return result;
+            }
+            result.Detail = $"Rust UnityFS parser: '{native.Name}'{variantNote} is not in the library";
             return result;
         }
 

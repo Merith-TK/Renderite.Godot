@@ -18,3 +18,22 @@ By default Renderite.Godot handles launching Resonite for you. If you'd like to 
 ```
 dotnet Renderite.Host.dll -shmprefix <prefix here> -LoadAssembly Libraries/ResoniteModLoader.dll
 ```
+
+### No-mod shader identity (experiment branch)
+
+On branch `muse/no-mod-shader-identity`, shader identity is recovered
+renderer-side by a Rust UnityFS parser, so the ResoniteModLoader
+patches mod is optional. Build the parser once:
+
+```
+cd native\shader-identity
+cargo build --release
+copy target\release\renderite_shader_identity.dll ..\..\
+```
+
+(on Linux: `cp target/release/librenderite_shader_identity.so ../..`).
+The renderer looks for the library next to the assembly, in the
+working directory (project root from the editor), and in
+`native/shader-identity/target/release/`. Without it, shaders fall
+back to a magenta checker and the log says why. See
+[SHADER_IDENTITY.md](SHADER_IDENTITY.md).
