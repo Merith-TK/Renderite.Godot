@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using Godot;
 using Renderite.Shared;
@@ -33,7 +34,16 @@ public static class EnumHelpers
     /// <summary>
     /// What the host can use for textures. The colors of gaussian splats can be BC7 without asking
     /// </summary>
-    public static bool Supported(this TextureFormat format) => format is not TextureFormat.BC7 && format.ToGodotAll() != (Image.Format)(-1);
+    public static bool Supported(this TextureFormat format) => format is not TextureFormat.BC7 && format.ToGodotAll() != (Image.Format)(-1) && SupportedByGpu(format);
+    //godot can unpack these itself, but then the host picks them over ones the gpu can really use, with 4 times the memory and different normal maps
+    private static bool SupportedByGpu(TextureFormat format) => format switch
+    {
+        TextureFormat.ETC2_RGB or TextureFormat.ETC2_RGBA1 or TextureFormat.ETC2_RGBA8 => Etc2.Value,
+        TextureFormat.ASTC_4x4 or TextureFormat.ASTC_8x8 => Astc.Value,
+        _ => true,
+    };
+    private static readonly Lazy<bool> Etc2 = new(() => RenderingServer.HasOsFeature("etc2"));
+    private static readonly Lazy<bool> Astc = new(() => RenderingServer.HasOsFeature("astc"));
     public static Image.Format ToGodot(this TextureFormat format) => 
         format switch
         {

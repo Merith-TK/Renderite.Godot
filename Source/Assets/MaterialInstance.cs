@@ -364,7 +364,7 @@ public class MaterialInstance
     public static IEnumerable<(StringName name, Variant value)> FlagsParameters(int id, TextureEntry entry)
     {
         if (entry is RenderTextureEntry { RightEye: { } right }) yield return ($"{MaterialManager.PropertyIdMap[id]}_RightEye", right.Rid);
-        yield return (FlagsParameter(id), entry is not null ? (int)entry.Flags : 0);
+        yield return (FlagsParameter(id), entry is not null ? (int)entry.Flags : default(Variant)); //without a texture it's the shader's default
     }
     public static StringName FlagsParameter(int id) => $"{MaterialManager.PropertyIdMap[id]}_Flags";
 
@@ -522,7 +522,7 @@ public class MaterialInstance
     private Rid _invisibleShaderRid;
 
     /// <summary>
-    /// The shaders of copies for particles (see AcquireParticles), by one of ShaderVariant.Particle*
+    /// The shaders of copies for particles (see AcquireParticles) and the sky, by one of ShaderVariant.Particle* or Sky
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<ShaderVariant, (ShaderInstance shader, ShaderVariant variant, Rid rid)> _particleShaders = new();
     private void UpdateParticleShaders()
@@ -532,7 +532,7 @@ public class MaterialInstance
     }
     private void UpdateParticleShader(ShaderVariant kind)
     {
-        var (shader, variant) = (Shader, Variant | kind);
+        var (shader, variant) = kind is ShaderVariant.Sky ? (Shader is { HasSkyVersion: true } ? Shader : null, kind) : (Shader, Variant | kind);
         var old = _particleShaders.GetValueOrDefault(kind);
         if (shader == old.shader && (shader is null || variant == old.variant)) return;
         var rid = shader?.GetShader(variant) ?? new Rid();
@@ -553,7 +553,7 @@ public class MaterialInstance
         public PropertyBlock Block;
         public bool Invisible;
         /// <summary>
-        /// One of ShaderVariant.Particle*, or 0
+        /// One of ShaderVariant.Particle* or Sky, or 0
         /// </summary>
         public ShaderVariant Particles;
         /// <summary>
@@ -600,6 +600,12 @@ public class MaterialInstance
         }
         return AcquireCopy(null, false, kind);
     }
+    /// <summary>
+    /// The material as a skybox, only if the shader has a version for that (HasSkyVersion). Needs a call to ReleaseSky later. Main thread only
+    /// </summary>
+    public Rid AcquireSky() => AcquireParticles(ShaderVariant.Sky);
+    //the shader stays until the material is gone, the sky would be black for a moment if it had to be compiled again
+    public void ReleaseSky() => ReleaseCopy(null, false, ShaderVariant.Sky);
     private Rid AcquireCopy(PropertyBlock block, bool invisible, ShaderVariant particles, ProbeSet probes = null)
     {
         _ = Shader?.ColorUniforms;
@@ -750,6 +756,8 @@ public class MaterialInstance
     {
         foreach (var material in _copies.SelectMany(i => i.Passes)) RenderingServer.FreeRid(material);
         _copies.Clear();
+        lock (_particleShaders)
+            if (_particleShaders.TryRemove(ShaderVariant.Sky, out var sky)) sky.shader?.Return(sky.variant); //see ReleaseSky
         //_paramCache.Clear();
         foreach (var entry in _textureCache.Values)
             if (entry is not null) entry.FlagsChanged -= EntryOnFlagsChanged;

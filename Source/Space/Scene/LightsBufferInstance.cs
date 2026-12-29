@@ -33,7 +33,7 @@ public class LightsBufferInstance : AssetSceneInstance
         if (state.lightType != _state.lightType) Resize(0);
         _state = state;
         InstanceValid = true;
-        foreach (var (light, _) in _lights) LightInstance.SetShadow(light, state.shadowType, state.shadowBias, state.shadowNormalBias);
+        foreach (var (light, _) in _lights) LightInstance.SetShadow(light, state.shadowType, state.shadowStrength, state.shadowBias, state.shadowNormalBias);
         lock (_lock) UpdateLights();
     }
 
@@ -76,7 +76,7 @@ public class LightsBufferInstance : AssetSceneInstance
             var instance = RenderingServer.InstanceCreate2(light, Main.Scenario);
             RenderingServer.InstanceSetLayerMask(instance, uint.MaxValue); //see LightInstance
             RenderingServer.InstanceSetVisible(instance, Base.IsVisibleInTree());
-            LightInstance.SetShadow(light, _state.shadowType, _state.shadowBias, _state.shadowNormalBias);
+            LightInstance.SetShadow(light, _state.shadowType, _state.shadowStrength, _state.shadowBias, _state.shadowNormalBias);
             _lights.Add((light, instance));
         }
     }

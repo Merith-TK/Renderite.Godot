@@ -120,11 +120,12 @@ public partial class RendererManager : Node
         //wait forever, and godot for it. so let the current ones finish, which needs this thread, and ignore the rest
         _closing = true;
         var timeout = System.Diagnostics.Stopwatch.StartNew();
-        while (Volatile.Read(ref _runningCommands) > 0 && timeout.ElapsedMilliseconds < 5000)
+        while (Volatile.Read(ref _runningCommands) > 0 && timeout.ElapsedMilliseconds < 15000)
         {
             RenderingServer.ForceSync();
             Thread.Sleep(1);
         }
+        if (_runningCommands > 0) GD.Print("A command is still running while closing");
         AssetManager.TextureManager.Videos.Stop();
         AssetManager.TextureManager.Desktops.Stop();
         //godot crashes in its own cleanup if they are left

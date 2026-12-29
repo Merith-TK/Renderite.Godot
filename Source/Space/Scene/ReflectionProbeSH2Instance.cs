@@ -14,7 +14,8 @@ public class ReflectionProbeSH2Instance : SceneInstance
     private RenderSH2? _result;
 
     /// <summary>
-    /// Fills in the result, which is what the host reads
+    /// Fills in the result, which is what the host reads. An outdated one is fine if the probe is still being rendered, because the host asks
+    /// again after that. Waiting for the newest would take forever with skies that change all the time
     /// </summary>
     public void Compute(ref ReflectionProbeSH2Task task, ReflectionProbeInstance probe)
     {
@@ -24,7 +25,7 @@ public class ReflectionProbeSH2Instance : SceneInstance
             task.result = ComputeResult.Failed;
             return;
         }
-        if (_isDone && _probe == probe && (_version == probe.Version || probe.IsRealtime))
+        if (_isDone && _probe == probe && (_version == probe.Version || probe.WillRenderAgain))
         {
             _isDone = false;
             task.result = _result.HasValue ? ComputeResult.Computed : ComputeResult.Failed;

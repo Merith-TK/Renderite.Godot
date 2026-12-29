@@ -71,6 +71,9 @@ public enum ShaderVariant
 
     //opaque, but unity draws it after gaussian splats, see SplatMarks
     SplatMark           = 0b00000010_00000000_00000000_00000000,
+
+    //the version for skyboxes, see SkyboxManager. all others are ignored with it
+    Sky                 = 0b00000100_00000000_00000000_00000000,
 }
 
 public static class ShaderVariantBits
@@ -120,6 +123,7 @@ public class ShaderInstance
             field = value;
             _colorUniforms = null;
             _particleShader = null;
+            IsSky = value?.Contains("shader_type sky") ?? false;
             CanMarkSplats = value is not null && !AlwaysTransparent.IsMatch(value);
             CanMarkSplatsAsCutout = CanMarkSplats && (!value.Contains("SetAlpha(") || value.Contains("SetAlphaCutout("));
             ParsePasses();
@@ -174,6 +178,19 @@ public class ShaderInstance
     public bool CanMarkSplatsAsCutout { get; private set; }
     private static readonly Regex AlwaysTransparent =
         new(@"\bALPHA\s*=|hint_(screen|depth)_texture|render_mode[^;]*\b(depth_draw_never|depth_test_disabled|blend_(add|sub|mul|premul_alpha))\b");
+
+    /// <summary>
+    /// Whether it's already a sky shader
+    /// </summary>
+    public bool IsSky { get; private set; }
+    /// <summary>
+    /// The same shader written for skyboxes, or null
+    /// </summary>
+    private string SkyPath => $"res://Resources/SkyShaders/{Name?.Split(' ')[0]}.gdshader";
+    public bool HasSkyVersion => BaseShader is not null && !IsSky && (_hasSkyVersion ??= ResourceLoader.Exists(SkyPath));
+    private bool? _hasSkyVersion;
+    private string GetSkyCode() =>
+        string.Concat(BaseShader.Split('\n').TakeWhile(i => i.StartsWith("#define ")).Select(i => i + "\n")) + ResourceLoader.Load<Shader>(SkyPath).Code;
 
     private const string PassesDirective = "// RENDERITE_PASSES ";
 
@@ -254,6 +271,7 @@ public class ShaderInstance
     {
         var value = new InternalShader();
         if (variant == 0) value.Shader.Code = BaseShader;
+        else if ((variant & ShaderVariant.Sky) != 0) value.Shader.Code = GetSkyCode();
         else
         {
             var code = new StringBuilder();

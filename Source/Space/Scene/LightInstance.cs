@@ -13,12 +13,15 @@ public class LightInstance : AssetSceneInstance
     //lights shine on everything and for every camera, in unity they do even on a hidden layer
     protected override void UpdateLayerMask() => RenderingServer.InstanceSetLayerMask(InstanceRid, uint.MaxValue);
 
-    protected override void BaseOnGlobalTransformChanged(TransformNode obj)
+    protected override Transform3D GlobalTransform
     {
-        var transform = obj.GlobalTransform;
-        //the size of the node doesn't matter in unity, here it would break the shadows
-        transform.Basis = transform.Basis.Orthonormalized() * new Basis(new Quaternion(Vector3.Right, Mathf.Pi));
-        RenderingServer.InstanceSetTransform(InstanceRid, transform);
+        get
+        {
+            var transform = Base.GlobalTransform;
+            //the size of the node doesn't matter in unity, here it would break the shadows. godot's lights also point the other way
+            transform.Basis = transform.Basis.Orthonormalized() * new Basis(new Quaternion(Vector3.Right, Mathf.Pi));
+            return transform;
+        }
     }
 
     public void SetType(RenderingServer.LightType type)
@@ -33,7 +36,7 @@ public class LightInstance : AssetSceneInstance
         InstanceValid = true;
     }
     public void SetColor(Color color, float intensity, float range, float spotAngle) => SetColor(LightRid, Type, color, intensity, range, spotAngle);
-    public void SetShadow(ShadowType shadow, float bias, float normalBias) => SetShadow(LightRid, shadow, bias, normalBias);
+    public void SetShadow(ShadowType shadow, float strength, float bias, float normalBias) => SetShadow(LightRid, shadow, strength, bias, normalBias);
 
     //also used for the lights of LightsBufferInstance
     public static Rid Create(RenderingServer.LightType type) => type switch
@@ -45,6 +48,8 @@ public class LightInstance : AssetSceneInstance
     private static Rid CreateDirectional()
     {
         var light = RenderingServer.DirectionalLightCreate();
+        //the default of 0.5 is meant for the other types, godot doubles it for them. DirectionalLight3D sets this too
+        RenderingServer.LightSetParam(light, RenderingServer.LightParam.Specular, 1f);
         RenderQuality.ApplyToDirectional(light);
         return light;
     }
@@ -81,8 +86,9 @@ public class LightInstance : AssetSceneInstance
         };
         return value < 0f ? -absolute : absolute;
     }
-    public static void SetShadow(Rid light, ShadowType shadow, float bias, float normalBias)
+    public static void SetShadow(Rid light, ShadowType shadow, float strength, float bias, float normalBias)
     {
+        RenderingServer.LightSetParam(light, RenderingServer.LightParam.ShadowOpacity, Mathf.Clamp(strength, 0f, 1f));
         RenderingServer.LightSetParam(light, RenderingServer.LightParam.ShadowBias, bias);
         RenderingServer.LightSetParam(light, RenderingServer.LightParam.ShadowNormalBias, normalBias);
         RenderingServer.LightSetShadow(light, shadow != ShadowType.None); //hard and soft aren't distinguished between here
