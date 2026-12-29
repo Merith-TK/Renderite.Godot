@@ -61,9 +61,9 @@ public partial class HeadOutputManager : Node3D
     public void Handle(FrameSubmitData submitData, RenderSpace renderSpace)
     {
         var rotateY = new Quaternion(Vector3.Up, Mathf.Pi);
-        Transform = TransformHelpers.TransformFromTRS(renderSpace.RootPosition, renderSpace.RootRotation * rotateY, renderSpace.RootScale);
+        Transform = TransformHelpers.TransformFromTRS(renderSpace.RootPosition, RenderSpace.FilterRotation(renderSpace.RootRotation) * rotateY, RenderSpace.FilterScale(renderSpace.RootScale));
         if (renderSpace.OverridePosition)
-            Transform = TransformHelpers.TransformFromTRS(renderSpace.OverridenPosition, renderSpace.OverridenRotation * rotateY, renderSpace.OverridenScale);
+            Transform = TransformHelpers.TransformFromTRS(renderSpace.OverridenPosition, RenderSpace.FilterRotation(renderSpace.OverridenRotation) * rotateY, RenderSpace.FilterScale(renderSpace.OverridenScale));
         _camera.Near = submitData.nearClip;
         _camera.Far = submitData.farClip;
         _camera.Fov = submitData.desktopFOV;

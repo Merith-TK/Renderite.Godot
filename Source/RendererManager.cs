@@ -25,6 +25,7 @@ public partial class RendererManager : Node
 
     public Dictionary<int, RenderSpace> Spaces = new();
     public AssetManager AssetManager = new();
+
     private RendererInitData _initData;
     private bool _initReceived;
     private bool _initFinalized;
@@ -161,7 +162,6 @@ public partial class RendererManager : Node
         }
 
         RenderSpace activeRenderSpace = null;
-        RenderSpace activeOverlayRenderSpace = null;
         foreach (var spaceData in submitData.renderSpaces)
         {
             if (!Spaces.TryGetValue(spaceData.id, out var renderSpace))
@@ -175,21 +175,22 @@ public partial class RendererManager : Node
             }
 
             renderSpace.HandleUpdate(spaceData);
+            DebugLog.LogRenderSpace(renderSpace);
             if (renderSpace.IsActive && !renderSpace.IsOverlay)
                 activeRenderSpace = activeRenderSpace == null
                     ? renderSpace
                     : throw new Exception("Multiple spaces are set to active");
-            if (renderSpace.IsActive && renderSpace.IsOverlay)
-            {
-                activeOverlayRenderSpace = renderSpace;
-            }
         }
 
         if (activeRenderSpace is not null)
         {
-            if (activeOverlayRenderSpace is not null)
-                activeOverlayRenderSpace.UpdateOverlayPositioning(activeRenderSpace.RootTransform);
             HeadOutputManager.Instance.Handle(submitData, activeRenderSpace);
+            // Overlays position against the head ROOT transform,
+            // not the camera node (its rotateY(PI) flip rotated the
+            // overlay 180 degrees in yaw). See RenderSpace.
+            foreach (var space in Spaces.Values)
+                if (space.IsActive && space.IsOverlay)
+                    space.UpdateOverlayPositioning(activeRenderSpace.RootTransform);
         }
 
         if (submitData.outputState is not null)

@@ -31,7 +31,7 @@ public partial class RenderSpace : Node3D
     public readonly SceneInstanceList<LightInstance> Lights;
     private bool _lastPrivate;
     private bool _lastActive;
-    public Transform3D RootTransform => TransformHelpers.TransformFromTRS(RootPosition, RootRotation, RootScale);
+    public Transform3D RootTransform => TransformHelpers.TransformFromTRS(RootPosition, FilterRotation(RootRotation), FilterScale(RootScale));
 
     public RenderSpace()
     {
@@ -40,19 +40,31 @@ public partial class RenderSpace : Node3D
         Lights = new SceneInstanceList<LightInstance>(this);
     }
 
+    // Overlay spaces (dashboard + local space) position against the
+    // head ROOT transform (Unity: activeOutput.transform), not the
+    // camera node: pos = head.pos - RootPosition, rot = head.rot *
+    // RootRotation, scale = head.scale. Dashboard vs local space is
+    // not a data distinction; it falls out of that formula (overlay
+    // origin at the user's feet, dashboard content near the head).
+    // Placeholder root scale/rotation (zero) mean identity, not
+    // collapse (Unity HeadOutput.FilterScale). See
+    // docs/no-mod-rendering.md for the full spaces model.
+    public static Vector3 FilterScale(Vector3 scale) =>
+        Mathf.Min(scale.X, Mathf.Min(scale.Y, scale.Z)) <= 1e-8f ? Vector3.One : scale;
+
+    // Placeholder root rotation arrives as the zero quaternion,
+    // which is not a rotation; Basis(zero) is a zero basis.
+    // Treat it as identity, same placeholder logic as scale.
+    public static Quaternion FilterRotation(Quaternion rotation) =>
+        rotation.LengthSquared() <= 1e-8f ? Quaternion.Identity : rotation.Normalized();
+
     public void UpdateOverlayPositioning(Transform3D referenceTransform)
     {
-        if (IsOverlay)
-        {
-            //Transform = referenceNode.GlobalTransform * TransformHelpers.TransformFromTR(-RootPosition, RootRotation);
-            Transform = referenceTransform * RootTransform.AffineInverse();
-            //TODO: is this correct?
-            /*
-            transform.position = referenceTransform.position - this.RootPosition;
-            transform.rotation = referenceTransform.rotation * this.RootRotation;
-            transform.localScale = referenceTransform.localScale;
-            */
-        }
+        if (!IsOverlay) return;
+        var rotation = referenceTransform.Basis.GetRotationQuaternion() * FilterRotation(RootRotation);
+        var scale = FilterScale(referenceTransform.Basis.Scale);
+        Transform = TransformHelpers.TransformFromTRS(
+            referenceTransform.Origin - RootPosition, rotation, scale);
     }
 
     public void HandleUpdate(RenderSpaceUpdate data)
