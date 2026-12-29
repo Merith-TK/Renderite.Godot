@@ -323,3 +323,60 @@ appear, that is the next thing to reconcile.
   Godot project, sky renders through WorldEnvironment, no
   shader errors. Forward+ and in-game behavior remain
   Zach-verified.
+
+### Correction (2026-12-28, Zach run of 37e7176): pink sky, dashboard yaw
+
+Zach's run: sky magenta everywhere, dashboard in the wrong
+place, loading bar scuffed. His correction: "the dashboard, not
+the localspace, is set on the screen, the localspace layer is
+still at origin by default (your feet)".
+
+Dashboard vs localspace is not a data distinction. The protocol
+has one overlay space kind; nothing in RenderSpaceUpdate (id,
+isActive, isOverlay, isPrivate, rootTransform,
+viewPositionIsExternal, override fields, skyboxMaterialAssetId)
+names dashboard vs localspace, and Unity positions every active
+overlay with the same formula. The distinction Zach described
+falls out of the formula: the overlay rootTransform is the head
+pose inside the overlay space, so pos = head.pos - rootPosition
+puts the overlay origin at the user's feet (local space at
+origin) while dashboard content, placed by the host near the
+head inside that space, lands on the screen/head. isPrivate
+only selects Unity's private layer; it does not move anything.
+
+The actual positioning bug was the reference transform. Unity
+passes activeOutput.transform: the head ROOT, set from the
+active world space's rootTransform, with the camera as a child
+(freecam override moves only the camera child). The Godot code
+passed HeadOutputManager.GlobalTransform, which carries an
+extra rotateY(PI) camera flip (Godot cameras face -Z) and
+conflates the override view, rotating the whole overlay 180
+degrees in yaw. Fixed: reference is the active space's
+RootTransform. The loading bar trapezoid was the same yaw
+error seen in perspective; bounded [PropertyBlock] _Rect value
+logging was added so the next host log proves the clip rect
+coordinate space if the bar is still wrong after this fix.
+[RenderSpace] lines now also carry viewExternal, rootPos and
+rootScale.
+
+Pink sky root cause: RefreshSkyParams wrapped the texture
+entry's RenderingServer RID directly in a Texture2Drd, which
+wants a RenderingDevice RID. An RS RID is invalid as an RD
+texture and Godot renders it magenta. Verified in a scratch
+Forward+ project: RS-as-RD center pixel (0.737, 0, 0.737),
+converted via RenderingServer.TextureGetRdTexture pixel
+correct. Fixed: convert the RID, claim a panorama only when
+the converted RID is valid and the texture is instantiated,
+retry each frame until panorama data lands (texture upload
+does not fire material Changed), copy only known sky params
+(_Color/_SkyTint/_GroundColor/_Exposure) instead of the whole
+param cache, and log a [Skybox] params summary. ResoniteSky
+now has one _PanoramaTex sampler (hint_default_white,
+filter_linear since host textures are base-level only) fed
+from whichever of _MainTex/_Tex the host set; missing texture
+is the gradient, never magenta.
+
+Verification: harness 47 checks, 0 failures; full build 0
+errors against local Resonite references; scratch Forward+
+sky renders gradient default and converted panorama with
+correct center pixels. In-game remains Zach-verified.

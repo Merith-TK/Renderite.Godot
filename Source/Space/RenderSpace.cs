@@ -40,25 +40,39 @@ public partial class RenderSpace : Node3D
         Lights = new SceneInstanceList<LightInstance>(this);
     }
 
-    // Overlay spaces (dashboard / local UI) are positioned against
-    // the head output, not the world space root. The Unity
+    // Overlay spaces (userspace: dashboard + local space) are
+    // positioned against the head ROOT transform. The Unity
     // reference (Renderite.Unity RenderSpace.UpdateOverlayPositioning,
     // called with activeOutput.transform) is:
     //   root.position   = reference.position - RootPosition
     //   root.rotation   = reference.rotation * RootRotation
     //   root.localScale = reference.localScale
-    // The old code here passed the active world space's root
-    // transform as reference, which parked the dashboard in world
-    // space instead of attaching it to the view. RootPosition /
-    // RootRotation are already in Godot coordinates; the reference
-    // is the head output's global transform.
+    // activeOutput.transform is the head root, whose transform
+    // Unity sets from the active world space's rootTransform
+    // (HeadOutput.UpdatePositioning); the camera is a child of it
+    // and freecam override moves only the camera child, not the
+    // root. So the reference here must be the active space's
+    // RootTransform, NOT HeadOutputManager.GlobalTransform: the
+    // Godot head node carries an extra rotateY(PI) camera flip
+    // (Godot cameras face -Z) and conflates override view, which
+    // rotated the whole overlay 180 degrees in yaw (dashboard
+    // behind/mirrored, loading bar scuffed; Zach's 2026-12-28 run).
+    //
+    // Dashboard vs localspace is not a data distinction: there is
+    // one overlay space kind, and its rootTransform is the head
+    // pose inside that space. Subtracting it puts the overlay
+    // origin at the user's feet (local space at origin, as Zach
+    // described) while dashboard content, which the host places
+    // near the head inside the space, lands on the screen/head.
+    // isPrivate only selects Unity's private layer; it does not
+    // change positioning.
     public void UpdateOverlayPositioning(Transform3D referenceTransform)
     {
         if (!IsOverlay) return;
         var rotation = referenceTransform.Basis.GetRotationQuaternion() * RootRotation;
         var scale = referenceTransform.Basis.Scale;
-        Transform = new Transform3D(new Basis(rotation).Scaled(scale),
-            referenceTransform.Origin - RootPosition);
+        Transform = TransformHelpers.TransformFromTRS(
+            referenceTransform.Origin - RootPosition, rotation, scale);
     }
 
     public void HandleUpdate(RenderSpaceUpdate data)

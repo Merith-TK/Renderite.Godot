@@ -33,6 +33,8 @@ public partial class RendererManager : Node
     private WorldEnvironment _worldEnvironment;
     private ShaderMaterial _skyMaterial;
     private MaterialInstance _skySource;
+    private bool _skyPanoramaApplied;
+    private string _skyLoggedParams;
     private readonly Dictionary<int, string> _loggedSpaceStates = new();
     private RendererInitData _initData;
     private bool _initReceived;
@@ -193,6 +195,8 @@ public partial class RendererManager : Node
                 _loggedSpaceStates[spaceData.id] = stateKey;
                 GD.Print($"[RenderSpace] id={spaceData.id} active={renderSpace.IsActive} " +
                          $"overlay={renderSpace.IsOverlay} private={renderSpace.IsPrivate} " +
+                         $"viewExternal={renderSpace.ViewPositionIsExternal} " +
+                         $"rootPos={renderSpace.RootPosition} rootScale={renderSpace.RootScale} " +
                          $"skyboxMaterial={renderSpace.SkyboxMaterialAssetId}");
             }
             if (renderSpace.IsActive && !renderSpace.IsOverlay)
@@ -204,12 +208,16 @@ public partial class RendererManager : Node
         if (activeRenderSpace is not null)
         {
             HeadOutputManager.Instance.Handle(submitData, activeRenderSpace);
-            // Every active overlay positions against the head
-            // output (Unity reference), not the world root, and not
-            // just the last one seen.
+            // Every active overlay positions against the head ROOT
+            // transform (Unity: activeOutput.transform, set from
+            // the active space's rootTransform), not the Godot
+            // camera node: HeadOutputManager carries an extra
+            // rotateY(PI) camera flip and the override view, and
+            // using it rotated the overlay 180 degrees in yaw.
+            // See RenderSpace.UpdateOverlayPositioning.
             foreach (var space in Spaces.Values)
                 if (space.IsActive && space.IsOverlay)
-                    space.UpdateOverlayPositioning(HeadOutputManager.Instance.GlobalTransform);
+                    space.UpdateOverlayPositioning(activeRenderSpace.RootTransform);
             ApplySkybox(activeRenderSpace);
         }
 
@@ -223,7 +231,17 @@ public partial class RendererManager : Node
         var material = activeSpace.SkyboxMaterialAssetId >= 0
             ? AssetManager.MaterialManager.Materials.GetValueOrDefault(activeSpace.SkyboxMaterialAssetId)
             : null;
-        if (material == _skySource) return;
+        if (material == _skySource)
+        {
+            // Panorama texture data may upload after the material
+            // first appears, and texture upload does not fire the
+            // material's Changed event; retry until it lands.
+            if (!_skyPanoramaApplied && _skySource is not null)
+                RefreshSkyParams();
+            return;
+        }
+        _skyPanoramaApplied = false;
+        _skyLoggedParams = null;
         if (_skySource is not null) _skySource.Changed -= RefreshSkyParams;
         _skySource = material;
         if (_skySource is not null) _skySource.Changed += RefreshSkyParams;
@@ -245,25 +263,57 @@ public partial class RendererManager : Node
         RefreshSkyParams();
     }
 
+    // Only these host params mean anything to ResoniteSky; copying
+    // the whole param cache let unrelated values (blend factors,
+    // offsets, ...) land on same-named sky uniforms.
+    private static readonly string[] SkyParamNames =
+        ["_Color", "_SkyTint", "_GroundColor", "_Exposure"];
+
     private void RefreshSkyParams()
     {
         if (_skyMaterial is null) return;
         var hasPanorama = false;
+        var summary = new System.Text.StringBuilder();
         if (_skySource is not null)
         {
-            foreach (var (name, value) in _skySource.ParamCache)
+            foreach (var name in SkyParamNames)
+            {
+                if (!_skySource.ParamCache.TryGetValue(name, out var value)) continue;
                 _skyMaterial.SetShaderParameter(name, value);
+                summary.Append($"{name}={value} ");
+            }
             foreach (var (id, entry) in _skySource._textureCache)
             {
                 if (entry is null) continue;
                 var propName = MaterialManager.PropertyIdMap[id].ToString();
                 if (propName is not ("_MainTex" or "_Tex")) continue;
-                var tex = new Texture2Drd { TextureRdRid = entry.Rid };
-                _skyMaterial.SetShaderParameter(propName, tex);
+                summary.Append($"{propName}={entry.Width}x{entry.Height}/{entry.Format} " +
+                               $"instantiated={entry.Instantiated} ");
+                if (!entry.Instantiated || !entry.Rid.IsValid) continue;
+                // entry.Rid is a RenderingServer texture RID.
+                // Texture2Drd wants a RenderingDevice RID; wrapping
+                // the RS RID directly is an invalid RD texture and
+                // Godot renders it magenta (the pink sky in Zach's
+                // 2026-12-28 run; verified in a scratch project:
+                // RS-as-RD pixel (0.737,0,0.737), converted pixel
+                // correct). Convert, and only claim a panorama
+                // when the converted RID is valid; otherwise the
+                // gradient fallback renders, never magenta.
+                var rdRid = RenderingServer.TextureGetRdTexture(entry.Rid);
+                if (!rdRid.IsValid) continue;
+                var tex = new Texture2Drd { TextureRdRid = rdRid };
+                _skyMaterial.SetShaderParameter("_PanoramaTex", tex);
                 hasPanorama = true;
             }
         }
+        _skyPanoramaApplied = hasPanorama;
         _skyMaterial.SetShaderParameter("_HasPanorama", hasPanorama ? 1f : 0f);
+        var line = summary.ToString();
+        if (line != _skyLoggedParams)
+        {
+            _skyLoggedParams = line;
+            GD.Print($"[Skybox] params: {(line.Length > 0 ? line : "(none)")}panorama={hasPanorama}");
+        }
     }
 
     private void HandleRenderCommand(RendererCommand command, int size)

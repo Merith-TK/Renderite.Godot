@@ -62,6 +62,7 @@ public class MaterialManager
     }
     private readonly Dictionary<(MaterialInstance, MaterialPropertyBlockInstance), OverrideMaterial> _overrides = new();
     private readonly HashSet<string> _loggedBlockProperties = new();
+    private readonly HashSet<string> _loggedRectValues = new();
 
     public Rid GetEffectiveMaterialRid(MaterialInstance material, MaterialPropertyBlockInstance block)
     {
@@ -91,7 +92,16 @@ public class MaterialManager
         entry.LastShader = material.Shader;
         entry.LastVariant = material.Variant;
         foreach (var (name, value) in block.Values)
+        {
             RenderingServer.MaterialSetParam(entry.Rid, name, value);
+            // Bounded _Rect value log: rect-clip correctness
+            // (UIX spill, loading bar) depends on the rect
+            // coordinate space vs local VERTEX.xy, which only
+            // host values in the log can prove.
+            if (name == "_Rect" && _loggedRectValues.Count < 16 &&
+                _loggedRectValues.Add(value.ToString()))
+                GD.Print($"[PropertyBlock] _Rect={value}");
+        }
         foreach (var (id, texture) in block.Textures)
             MaterialInstance.ApplyTextureTo(entry.Rid, id, texture);
     }

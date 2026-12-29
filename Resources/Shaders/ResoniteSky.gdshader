@@ -12,12 +12,17 @@ shader_type sky;
 // shaders, so the host material cannot be assigned directly.
 // RendererManager copies the host material's known params into
 // this shader instead: panorama texture if present, else a
-// procedural gradient from the tint colors. Property names follow
-// the Projection360 / ProceduralSkybox approximations; unverified
-// names simply keep defaults.
+// procedural gradient from the tint colors.
+//
+// One panorama sampler, fed from whichever of _MainTex/_Tex the
+// host set (RendererManager converts the RenderingServer texture
+// RID to a RenderingDevice RID; wrapping the RS RID directly
+// rendered the whole sky magenta). hint_default_white plus the
+// _HasPanorama gate mean a missing texture is a sane gradient,
+// never magenta. filter_linear, not mipmap: host textures upload
+// base level only.
 
-uniform sampler2D _MainTex : source_color, filter_linear_mipmap;
-uniform sampler2D _Tex : source_color, filter_linear_mipmap;
+uniform sampler2D _PanoramaTex : source_color, filter_linear, repeat_enable, hint_default_white;
 uniform vec4 _Color : source_color = vec4(1.0);
 uniform vec4 _SkyTint : source_color = vec4(0.35, 0.5, 0.75, 1.0);
 uniform vec4 _GroundColor : source_color = vec4(0.25, 0.22, 0.2, 1.0);
@@ -30,7 +35,7 @@ void sky() {
 		vec2 eq_uv = vec2(
 			atan(dir.x, -dir.z) / TAU + 0.5,
 			acos(clamp(dir.y, -1.0, 1.0)) / PI);
-		vec4 col = texture(_MainTex, eq_uv) * texture(_Tex, eq_uv) * _Color;
+		vec4 col = texture(_PanoramaTex, eq_uv) * _Color;
 		COLOR = col.rgb * _Exposure;
 	} else {
 		float horizon = smoothstep(-0.08, 0.25, dir.y);
