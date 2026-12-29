@@ -75,15 +75,24 @@ public class MaterialManager
 
     public void Handle(ShaderUpload command)
     {
-        var (shaderName, variants) = ResolveShaderName(command.file);
+        //with the mod it's already the name and keywords
+        var file = command.file;
+        if (ShaderIdentity.IsFile(file))
+        {
+            var start = Time.GetTicksUsec();
+            file = ShaderIdentity.Resolve(file, out var warning);
+            if (QaMode.Enabled) GD.Print($"Shader file {command.file.GetFile()} is {file}, {(Time.GetTicksUsec() - start) / 1000.0:0.00} ms");
+            if (warning is not null) GD.PushWarning(warning);
+        }
+        var (shaderName, variants) = ResolveShaderName(file);
         var path = ShaderPath(shaderName);
 
-        if (Shaders.TryGetValue(command.file, out var s)) ShaderMap[command.assetId] = s;
+        if (Shaders.TryGetValue(file, out var s)) ShaderMap[command.assetId] = s;
         else
         {
             var shader = new ShaderInstance
             {
-                Name = command.file,
+                Name = file,
                 MeshVariant = ShaderInstance.MeshVariants.GetValueOrDefault(shaderName),
             };
             if (ResourceLoader.Exists(path))
@@ -98,7 +107,7 @@ public class MaterialManager
                 shader.BaseShader = baseCode.ToString();
             }
             else GD.Print($"Unimplemented: {shaderName}");
-            Shaders[command.file] = shader;
+            Shaders[file] = shader;
             ShaderMap[command.assetId] = shader;
         }
         
