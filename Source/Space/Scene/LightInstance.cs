@@ -36,7 +36,7 @@ public class LightInstance : AssetSceneInstance
         InstanceValid = true;
     }
     public void SetColor(Color color, float intensity, float range, float spotAngle) => SetColor(LightRid, Type, color, intensity, range, spotAngle);
-    public void SetShadow(ShadowType shadow, float bias, float normalBias) => SetShadow(LightRid, shadow, bias, normalBias);
+    public void SetShadow(ShadowType shadow, float strength, float bias, float normalBias) => SetShadow(LightRid, shadow, strength, bias, normalBias);
 
     //also used for the lights of LightsBufferInstance
     public static Rid Create(RenderingServer.LightType type) => type switch
@@ -86,8 +86,9 @@ public class LightInstance : AssetSceneInstance
         };
         return value < 0f ? -absolute : absolute;
     }
-    public static void SetShadow(Rid light, ShadowType shadow, float bias, float normalBias)
+    public static void SetShadow(Rid light, ShadowType shadow, float strength, float bias, float normalBias)
     {
+        RenderingServer.LightSetParam(light, RenderingServer.LightParam.ShadowOpacity, Mathf.Clamp(strength, 0f, 1f));
         RenderingServer.LightSetParam(light, RenderingServer.LightParam.ShadowBias, bias);
         RenderingServer.LightSetParam(light, RenderingServer.LightParam.ShadowNormalBias, normalBias);
         RenderingServer.LightSetShadow(light, shadow != ShadowType.None); //hard and soft aren't distinguished between here

@@ -249,7 +249,7 @@ public partial class RenderSpace : Node3D
             light.SetType(state.type.ToGodot());
             light.Brightness = state.color.ToGodotColor().Luminance * state.intensity;
             light.SetColor(state.color.ToGodotColor(), state.intensity, state.range, state.spotAngle);
-            light.SetShadow(state.shadowType, state.shadowBias, state.shadowNormalBias);
+            light.SetShadow(state.shadowType, state.shadowStrength, state.shadowBias, state.shadowNormalBias);
         }
     }
 
