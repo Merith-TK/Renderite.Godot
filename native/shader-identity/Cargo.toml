@@ -1,0 +1,25 @@
+# shader-identity: Rust UnityFS parser; library + CLI + C ABI cdylib
+# the C# renderer P/Invokes (no GDExtension coupling). Written by
+# Lantern (AI) at Zach's direction; docs/no-mod-rendering.md.
+[package]
+name = "shader-identity"
+version = "0.1.0"
+edition = "2021"
+description = "Recover shader identity (name, container, variant) from a UnityFS AssetBundle path, renderer-side, no host mod"
+license = "LGPL-2.1-or-later"
+
+[lib]
+name = "renderite_shader_identity"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "shader-identity"
+path = "src/main.rs"
+
+[dependencies]
+lz4_flex = "0.14"
+lzma-rust2 = { version = "0.25", default-features = false, features = ["std"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
