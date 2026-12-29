@@ -144,7 +144,7 @@ class Godot:
         if found:
             self.host = kernel32.OpenProcess(0x100001, False, int(found[1]))  # SYNCHRONIZE | PROCESS_TERMINATE
 
-    def wait_for_host(self, timeout=60):
+    def wait_for_host(self, timeout=10):
         """It exits after the renderer. Returns the seconds it took, or None if it was stuck and had to be ended."""
         start = time.time()
         if not self.host:
@@ -165,7 +165,7 @@ class Godot:
         if self.process.poll() is None:
             try:
                 self.send("quit", 10)
-                self.process.wait(20 if not self.headset else 60)  # in VR the host takes longer to end
+                self.process.wait(10)  # Resonite can hang here if it's logged in and the account's storage is full
                 clean = True
             except (TimeoutError, RuntimeError, subprocess.TimeoutExpired):
                 # only our own process and its children
@@ -245,6 +245,28 @@ def run_stereo(game, folder, report):
     game.send("draws dash")
 
 
+def run_switches(game, folder, report, count):
+    """F8 changes between VR and desktop. The window shows one eye in VR, both with --stereo"""
+    def errors():
+        with open(os.path.join(folder, "renderer.log"), encoding="utf-8", errors="replace") as f:
+            return [re.sub(r" \(.*", "", l.strip())[:120] for l in f if l.startswith(("ERROR", "VR: showing"))]
+
+    def look(name):
+        before = len(errors())
+        report["speed_" + name] = game.speed()
+        window_picture(window_of(game.process.pid)).save(os.path.join(folder, name + "_window.png"))
+        found = errors()
+        view = [l for l in found if l.startswith("VR:")][-1:]
+        report["switch_" + name] = {"view": view[0][12:] if view else "desktop from the start", "errorsInAbout3Seconds": len([l for l in found[before:] if l.startswith("ERROR")])}
+        say(f"{name}: {report['switch_' + name]}")
+
+    look("0")
+    for i in range(count):
+        game.send("key F8")
+        time.sleep(4)
+        look(str(i + 1))
+
+
 def run_godot(options):
     folder = output_folder("godot")
     game = Godot(folder, options.world, options.plugin, options.resolution, options.stereo, options.headset)
@@ -258,6 +280,9 @@ def run_godot(options):
         game.send("shot world 1")
         if options.headset:  # its picture goes straight to SteamVR, only the window shows it
             window_picture(window_of(game.process.pid)).save(os.path.join(folder, "world_window.png"))
+        if options.switch:
+            run_switches(game, folder, report, options.switch)
+            return
         if options.stereo:
             run_stereo(game, folder, report)
             return
@@ -444,6 +469,7 @@ if __name__ == "__main__":
     parser.add_argument("--resolution", default="1600x900", help="size of the window, godot only. unity uses the one it had last time")
     parser.add_argument("--headset", action="store_true", help="uses the real headset, SteamVR has to run. godot only")
     parser.add_argument("--stereo", nargs="?", const="index_controller", metavar="CONTROLLER", help="tests VR without a headset: both eyes in the window, with made up controllers, godot only")
+    parser.add_argument("--switch", type=int, default=0, metavar="N", help="presses F8 so often to change between VR and desktop, counts the errors after each. needs --headset or --stereo")
     parser.add_argument("--wait", type=float, default=0, help="seconds to wait after the first picture of the world, then takes another one")
     parser.add_argument("--frames", type=int, default=12, help="consecutive pictures for the flicker check")
     parser.add_argument("--timeout", type=int, default=90, help="seconds to wait for loading")

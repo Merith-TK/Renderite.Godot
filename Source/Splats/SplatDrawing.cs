@@ -191,7 +191,9 @@ public static class SplatDrawing
     /// </summary>
     public static void Draw(RenderData renderData, uint cullMask)
     {
-        if (renderData.GetRenderSceneBuffers() is not RenderSceneBuffersRD target) return;
+        //if the garbage collector is the last one to let go of it, godot frees its textures on the wrong thread and crashes
+        using var target = renderData.GetRenderSceneBuffers() as RenderSceneBuffersRD;
+        if (target is null) return;
         var scene = renderData.GetRenderSceneData();
         var size = target.GetInternalSize();
         if (size.X <= 0 || size.Y <= 0) return;
