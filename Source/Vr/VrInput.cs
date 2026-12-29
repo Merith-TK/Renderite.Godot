@@ -172,7 +172,6 @@ public class VrInput
         private Transform3D _aimToHost;
         private string _profile;
         private HandState _hand;
-        private bool _checked;
 
         public void Update(VR_InputsState state, bool active)
         {
@@ -186,7 +185,6 @@ public class VrInput
                 _state.isTracking = active && hasPose;
                 if (_state.isTracking) (_state.position, _state.rotation) = Convert(aim * _aimToHost);
                 UpdateInputs(active ? tracker : null);
-                if (_state is IndexControllerState && _state.isTracking && !_checked) CheckOffset(tracker, aim);
             }
             UpdateHand(state, active);
         }
@@ -282,19 +280,6 @@ public class VrInput
         {
             var rotation = new Basis(Vector3.Right, Mathf.DegToRad(-45f));
             return new Transform3D(rotation, -(rotation * new Vector3(-0.01f * mirror, 0.04f, -0.03f)));
-        }
-
-        /// <summary>
-        /// SteamVR shows how its poses really relate to each other, so a wrong assumption is seen in the log
-        /// </summary>
-        private void CheckOffset(XRPositionalTracker tracker, Transform3D aim)
-        {
-            if (!TryGetPose(tracker, "grip", out var grip)) return;
-            _checked = true;
-            var expected = GetAimOffset(_state).AffineInverse() * Offset(0f, -0.015f, 0.13f, 15.392f, _left ? -2.071f : 2.071f);
-            var actual = aim.AffineInverse() * grip;
-            var angle = Mathf.RadToDeg(expected.Basis.GetRotationQuaternion().AngleTo(actual.Basis.GetRotationQuaternion()));
-            GD.Print($"VR: pose of the {(_left ? "left" : "right")} controller differs by {expected.Origin.DistanceTo(actual.Origin) * 100f:0.0} cm and {angle:0.0} degrees from what's expected");
         }
 
         private bool _gripped, _gripTouched;
