@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using Godot;
 using Godot.Collections;
+using Renderite.Godot.Source.Helpers;
 using Orientation = Renderite.Godot.Source.Video.LibVlc.Orientation;
 
 namespace Renderite.Godot.Source.Video;
@@ -20,7 +21,7 @@ public class StreamedTexture : TextureEntry
         Flags = TextureFlags.ProfileSRGB | TextureFlags.FlipV | TextureFlags.FilterLinear;
         Format = Shared.TextureFormat.BGRA32;
     }
-    private static Rid CreateBlack() => RenderingServer.Texture2DCreate(Image.CreateEmpty(4, 4, false, Image.Format.Rgb8));
+    private static Rid CreateBlack() => SafeCalls.CreateTexture(Image.CreateEmpty(4, 4, false, Image.Format.Rgb8));
 
     /// <summary>
     /// Makes a texture that compute shaders can write to
@@ -37,7 +38,7 @@ public class StreamedTexture : TextureEntry
         //so materials can decode the colors
         format.AddShareableFormat(RenderingDevice.DataFormat.R8G8B8A8Unorm);
         format.AddShareableFormat(RenderingDevice.DataFormat.R8G8B8A8Srgb);
-        var texture = Device.TextureCreate(format, new RDTextureView());
+        var texture = Device.CreateTexture(format);
         Device.TextureClear(texture, Colors.Black, 0, 1, 0, 1); //the first picture can take several frames
         return texture;
     }
@@ -183,23 +184,23 @@ public class VideoTexture : StreamedTexture
         var image = new RDUniform { UniformType = RenderingDevice.UniformType.Image, Binding = 3 };
         image.AddId(output);
         uniforms.Add(image);
-        _uniforms = Device.UniformSetCreate(uniforms, _shader, 0);
+        _uniforms = Device.CreateUniformSet(uniforms, _shader, 0);
         return sizeChanged;
     }
-    private static Rid CreatePlane(int width, int height) => Device.TextureCreate(new RDTextureFormat
+    private static Rid CreatePlane(int width, int height) => Device.CreateTexture(new RDTextureFormat
     {
         Width = (uint)width,
         Height = (uint)height,
         Format = RenderingDevice.DataFormat.R8Unorm,
         UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.CanUpdateBit,
-    }, new RDTextureView());
+    });
     private static void CreatePipeline()
     {
         if (_pipeline.IsValid) return;
         var file = GD.Load<RDShaderFile>("res://Resources/Compute/VideoToRgb.glsl");
-        _shader = Device.ShaderCreateFromSpirV(file.GetSpirV());
-        _pipeline = Device.ComputePipelineCreate(_shader);
-        _sampler = Device.SamplerCreate(new RDSamplerState { MinFilter = RenderingDevice.SamplerFilter.Linear, MagFilter = RenderingDevice.SamplerFilter.Linear });
+        _shader = SafeCalls.Call(file.GetSpirV(), i => Device.ShaderCreateFromSpirV(i));
+        _pipeline = Device.CreateComputePipeline(_shader);
+        _sampler = SafeCalls.Call(new RDSamplerState { MinFilter = RenderingDevice.SamplerFilter.Linear, MagFilter = RenderingDevice.SamplerFilter.Linear }, i => Device.SamplerCreate(i));
     }
 
     private void Convert()

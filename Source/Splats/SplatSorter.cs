@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Renderite.Godot.Source.Helpers;
 
 namespace Renderite.Godot.Source.Splats;
 
@@ -48,10 +49,10 @@ public class SplatSorter
         for (var i = 0; i < 2; i++)
         {
             RDUniform[] uniforms = [SplatShaders.Uniform(0, i == 0 ? _source : _result), SplatShaders.Uniform(1, i == 0 ? _result : _source), SplatShaders.Uniform(2, _counts)];
-            _countSets[i] = device.UniformSetCreate([.. uniforms], Count.Value.shader, 0);
-            _moveSets[i] = device.UniformSetCreate([.. uniforms], Move.Value.shader, 0);
+            _countSets[i] = device.CreateUniformSet([.. uniforms], Count.Value.shader, 0);
+            _moveSets[i] = device.CreateUniformSet([.. uniforms], Move.Value.shader, 0);
         }
-        _sumSet = device.UniformSetCreate([SplatShaders.Uniform(2, _counts)], Sum.Value.shader, 0);
+        _sumSet = device.CreateUniformSet([SplatShaders.Uniform(2, _counts)], Sum.Value.shader, 0);
     }
 
     /// <summary>

@@ -158,7 +158,7 @@ public class CameraPortalInstance : SceneInstance
             var halfHeight = 1f / projection.Y.Y;
             if (clip.DistanceTo(transform.Origin) < 0f) projection = ClipNear(projection, transform, clip);
             RenderingServer.CameraSetTransform(_camera, transform);
-            RenderingServer.CameraSetXRProjections(_camera, [projection], [Transform3D.Identity]);
+            SafeCalls.SetXRProjections(_camera, [projection], [Transform3D.Identity]);
             ViewContexts.Set(_camera, state.portalMode ? RenderingContext.Portal : RenderingContext.Mirror, TransformNode.DefaultMask, true);
             _lodView = new LodView(transform.Origin, halfHeight, false, 0);
 

@@ -5,6 +5,7 @@ using System.Linq;
 using Godot;
 using Renderite.Godot.Source.SharedMemory;
 using Renderite.Shared;
+using Renderite.Godot.Source.Helpers;
 
 namespace Renderite.Godot.Source.Splats;
 
@@ -51,7 +52,7 @@ public class GaussianSplatAsset
             if (color == _colorTexture && device.UniformSetIsValid(_uniformSet)) return _uniformSet;
             if (device.UniformSetIsValid(_uniformSet)) device.FreeRid(_uniformSet);
             _colorTexture = color;
-            return _uniformSet = device.UniformSetCreate([.. Buffers.Select((buffer, i) => SplatShaders.Uniform(i, buffer)), SplatShaders.Uniform(Buffers.Length, sampler, color)], shader, 0);
+            return _uniformSet = device.CreateUniformSet([.. Buffers.Select((buffer, i) => SplatShaders.Uniform(i, buffer)), SplatShaders.Uniform(Buffers.Length, sampler, color)], shader, 0);
         }
 
         public void Free()
