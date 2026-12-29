@@ -12,7 +12,11 @@ MapTexture2D(OcclusionMap)
 MapTexture2DOne(MetallicGlossMap)
 
 uniform vec4 _Color = vec4(1,1,1,1);
-uniform float _Metallic = 1.0;
+// Default 0, not 1: resolite's PBS translation defaults
+// metallic to 0 when no map/scalar says otherwise. A
+// default of 1 turned every surface whose _Metallic
+// scalar had not landed into grey metal (docs/no-mod-rendering.md).
+uniform float _Metallic = 0.0;
 uniform float _Glossiness = 0.5;
 uniform float _Cutoff = 0.0f;
 uniform vec4 _EmissionColor = vec4(0,0,0,1);
@@ -23,6 +27,9 @@ uniform float _OffsetUnits = 0.0;
 void fragment()
 {
     vec4 albedo = _Color * SampleSTTexture(MainTex, UV);
+    #ifdef _VERTEXCOLORS
+    albedo *= COLOR;
+    #endif
     SetAlpha(albedo.a);
     SetAlphaCutout(_Cutoff);
     ALBEDO = albedo.rgb;

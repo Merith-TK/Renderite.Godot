@@ -30,7 +30,13 @@ public class MaterialManager
         "_OffsetFactor",
         "_OffsetUnits",
         "_Cull",
-        //"_ZWrite" TODO: this breaks text right now
+        // Index 6 must stay _ZWrite: ZWriteProperty is 6, and if
+        // this slot is empty the first unknown property the host
+        // requests gets id 6 and is then eaten by the SetFloat
+        // switch below as a ZWrite update. (The old "breaks text"
+        // note was the inverted mapping fixed in the same change;
+        // see docs/no-mod-rendering.md.)
+        "_ZWrite",
     ];
 
     public Dictionary<string, ShaderInstance> Shaders = new();
@@ -275,7 +281,7 @@ public class MaterialManager
                             case ZWriteProperty:
                             {
                                 var asInt = (int)value;
-                                var variantValue = asInt == 1 ? ShaderVariant.ZWriteOff : ShaderVariant.ZWriteOn;
+                                var variantValue = asInt == 1 ? ShaderVariant.ZWriteOn : ShaderVariant.ZWriteOff;
                                 materialTarget.ChangeBaseShader(variantValue, ShaderVariant.ZWriteMask);
                                 break;
                             }
