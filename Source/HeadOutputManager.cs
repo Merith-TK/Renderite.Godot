@@ -94,7 +94,7 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         IsXR = false;
         _vrInput.Stop();
         if (_xrInterface is OpenXRInterface openXR) openXR.UserPresenceChanged -= OnPresenceChanged;
-        _viewport.UseXR = false;
+        SetViewportXR(false);
         _camera.Current = true;
         _xrInterface.Uninitialize();
     }
@@ -115,10 +115,19 @@ public partial class HeadOutputManager : Node3D, ILodCamera
         if (vrActive == _lastVrActive) return;
         _lastVrActive = vrActive;
         GD.Print(vrActive ? "VR: showing the world in the headset" : "VR: showing the desktop view");
-        _viewport.UseXR = vrActive;
+        SetViewportXR(vrActive);
         (vrActive ? _xrCamera : _camera).Current = true;
     }
     private bool _lastVrActive;
+
+    private void SetViewportXR(bool enabled)
+    {
+        if (_viewport.UseXR == enabled) return;
+        _viewport.UseXR = enabled;
+        //godot (4.8) keeps the size of the headset and one layer per eye here, so nothing could be drawn in the window anymore. it also
+        //wouldn't set them again for the next change to VR. setting any scale option, even to the same value, makes it use the window's size
+        if (!enabled && _viewport is Window window) window.ContentScaleFactor = window.ContentScaleFactor;
+    }
 
     private void HandleVR(FrameSubmitData submitData, RenderSpace renderSpace)
     {
