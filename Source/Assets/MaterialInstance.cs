@@ -119,7 +119,6 @@ public class MaterialInstance
             }
         }
         if ((Variant & ShaderVariant.BlendModeMask) == variant) return;
-        //GD.Print($"Changing blend mode: {variant}");
         ChangeBaseShader(variant, ShaderVariant.BlendModeMask);
     }
 
@@ -404,7 +403,6 @@ public class MaterialInstance
                 foreach (var material in copy.Passes)
                     ApplyParams(copy, material);
             UpdatePasses();
-            //_paramCache.Clear();
             foreach (var entry in _textureCache.Where(i => i.Value is not null)) entry.Value.FlagsChanged -= EntryOnFlagsChanged;
             _textureCache.Clear();
             ShaderChanged?.Invoke(this);
@@ -432,26 +430,7 @@ public class MaterialInstance
     
     public ShaderVariant Variant;
 
-    //public Dictionary<int, Variant> _paramCache = new();
     public Dictionary<int, TextureEntry> _textureCache = new();
-
-    /*
-    private Rid _currentShader;
-    private void ChangeShader(Rid shaderRid)
-    {
-        if (MaterialRid == new Rid()) return;
-        if (shaderRid == new Rid() || _currentShader == new Rid())
-        {
-            RenderingServer.MaterialSetShader(MaterialRid, shaderRid);
-            _currentShader = shaderRid;
-            return;
-        }
-        var list = RenderingServer.GetShaderParameterList(_currentShader).Select(i => i["name"].AsStringName()).Select(i => (i, RenderingServer.MaterialGetParam(MaterialRid, i))).ToArray();
-        RenderingServer.MaterialSetShader(MaterialRid, shaderRid);
-        foreach (var param in list) RenderingServer.MaterialSetParam(MaterialRid, param.Item1, param.Item2);
-        _currentShader = shaderRid;
-    }
-    */
 
     public void ChangeBaseShader(ShaderVariant value, ShaderVariant mask)
     {
@@ -461,7 +440,6 @@ public class MaterialInstance
             var oldVariant = Variant;
             var newVariant = WithSplatMark((Variant & (~mask)) | (value & mask));
             if (oldVariant == newVariant) return;
-            //GD.Print($"Changing shader variant. Old: {oldVariant:X} New: {newVariant:X}");
             Variant = newVariant;
             if (Shader is null) return;
             if (!_updating) ApplyShader();
@@ -784,7 +762,6 @@ public class MaterialInstance
         _copies.Clear();
         lock (_particleShaders)
             _particleShaders.TryRemove(ShaderVariant.Sky, out _); //see ReleaseSky
-        //_paramCache.Clear();
         foreach (var entry in _textureCache.Values)
             if (entry is not null) entry.FlagsChanged -= EntryOnFlagsChanged;
         _textureCache.Clear();

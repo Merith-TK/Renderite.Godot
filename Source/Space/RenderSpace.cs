@@ -77,14 +77,8 @@ public partial class RenderSpace : Node3D
     {
         if (IsOverlay)
         {
-            //Transform = referenceNode.GlobalTransform * TransformHelpers.TransformFromTR(-RootPosition, RootRotation);
             Transform = referenceTransform * RootTransform.AffineInverse();
             //TODO: is this correct?
-            /*
-            transform.position = referenceTransform.position - this.RootPosition;
-            transform.rotation = referenceTransform.rotation * this.RootRotation;
-            transform.localScale = referenceTransform.localScale;
-            */
         }
     }
 

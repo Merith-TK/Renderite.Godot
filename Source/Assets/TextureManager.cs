@@ -190,14 +190,12 @@ public class TextureManager
         {
             var data = slice.RawData[..size];
             image = ImageHelpers.Create(entry.Width, entry.Height, false, entry.Format, data);
-            //if (true) image.SavePng($"user://testImage{command.assetId}.{entry.Width}x{entry.Height}.{entry.Format}.png");
         }
         else
         {
             entry.IncompleteUploads++;
             //TODO: figure out why invalid data is being sent
             //is frooxengine sending smaller mipmaps?
-            //GD.Print($"Format: {entry.Format} Size: {entry.Width}x{entry.Height} Expected: {size} Actual: {slice.RawData.Length}");
             image = Image.CreateEmpty(entry.Width, entry.Height, false, Image.Format.Dxt1);
         }
         

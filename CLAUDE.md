@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the renderer process: `Source/Bootstrapper.cs` launches Resonite's `Renderite.Host.dll` with a random `-shmprefix`, and `Source/RendererManager.cs` talks to it over Cloudtoid shared-memory queues (Primary + Background `MessagingManager`s). Requires a Resonite prerelease. The patch mod from https://github.com/Frozenreflex/Renderite.Godot.Patches is optional, see "Shaders without the mod".
+An alternative Resonite renderer built on Godot 4.8 (C#). The Godot app *is* the renderer process: `Source/Bootstrapper.cs` launches Resonite's `Renderite.Host.dll` with a random `-shmprefix`, and `Source/RendererManager.cs` talks to it over Cloudtoid shared-memory queues (Primary + Background `MessagingManager`s). Requires a Resonite prerelease. The patch mod from https://github.com/Frozenreflex/Renderite.Godot.Patches is optional, see "Shaders without the mod".
 
 ## Architecture
 
@@ -52,8 +52,8 @@ An alternative Resonite renderer built on Godot 4.7 (C#). The Godot app *is* the
 ## Building
 
 - Don't build or run the project — the user builds and verifies in the Godot editor. Note when a change needs to be tested in-editor. There are no automated tests.
-- `Godot.NET.Sdk/4.7.x`, `net10.0`, `LangVersion=preview`, `AllowUnsafeBlocks=true`. README's "Godot 4.5" is stale.
-- No NuGet: all references (Renderite.Shared, Elements.Data, Enums.NET, YellowDogMan.Cloudtoid.Interprocess, Logging.Abstractions) are `HintPath`s into `$(RenderitePath)Renderite.Renderer_Data/Managed/`, resolved from a gitignored `./Renderite/` folder or hardcoded Steam install paths in the csproj. Types like `RendererCommand`, `FrameSubmitData`, `ShaderUpload` come from those proprietary DLLs, not this repo.
+- `Godot.NET.Sdk/4.8.0`, `net10.0`, `LangVersion=preview`, `AllowUnsafeBlocks=true`.
+- References (Renderite.Shared, Elements.Data, Enums.NET, YellowDogMan.Cloudtoid.Interprocess, Logging.Abstractions) are `HintPath`s into `$(RenderitePath)Renderite.Renderer_Data/Managed/`, resolved from a gitignored `./Renderite/` folder or hardcoded Steam install paths in the csproj. Without a Resonite install (and for releases, `RenderiteFromNuGet=true`), the csproj falls back to the `YellowDogMan.Renderite.Shared` 1.5.0 NuGet package, which must match the Renderite.Shared version Resonite uses. Types like `RendererCommand`, `FrameSubmitData`, `ShaderUpload` come from those proprietary DLLs, not this repo.
 - Launch flags (parsed with loose `Contains` in `RendererManager._Ready`): `--resonitepath <dir>`, `--executable <dotnet>`, `--noautolaunch` (prints shmprefix to start the host manually), `--resoniteargs ...` (rest passed to host).
 
 ## Never commit

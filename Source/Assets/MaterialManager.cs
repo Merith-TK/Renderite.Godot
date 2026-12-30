@@ -97,7 +97,6 @@ public class MaterialManager
             };
             if (ResourceLoader.Exists(path))
             {
-                //GD.Print($"Loading {path} with keywords {(variants.Length > 0 ? string.Join(" ", variants) : "none")}");
                 var baseShader = ResourceLoader.Load<Shader>(path);
                 var baseCode = new StringBuilder();
                 foreach (var keyword in variants) baseCode.Append($"#define {keyword}\n");
@@ -137,7 +136,6 @@ public class MaterialManager
             else
             {
                 command.propertyIDs.Add(PropertyIdMap.Count);
-                //GD.Print($"Index {PropertyIdMap.Count}: {name}");
                 PropertyIdMap.Add(name);
             }
         }
@@ -219,7 +217,6 @@ public class MaterialManager
                 {
                     if (materialTarget is null)
                     {
-                        //GD.Print("Material Target is empty!");
                         continue;
                     }
                     if (update.updateType != MaterialPropertyUpdateType.SetShader && !materialTarget.Instantiated) throw new Exception();
@@ -284,10 +281,6 @@ public class MaterialManager
                             break;
                         }
                     }
-                    /*
-                    bool? nullable3 = nullable1;
-                    //nullable1 = this.HandleMaterialUpdate(ref reader, ref update, target1) ? new bool?(true) : nullable3;
-                    */
                 }
             }
         }
@@ -336,15 +329,6 @@ public class MaterialManager
             //_ZTest
             case ZTestProperty:
             {
-                /*
-                   Less,
-                   Greater,
-                   LessOrEqual,
-                   GreaterOrEqual,
-                   Equal,
-                   NotEqual,
-                   Always,
-                 */
                 //TODO: godot has 3 ztest modes, either it's default, which does what you expect, inverted, which draws behind other objects, and disabled, which always draws
                 //Less and LessOrEqual are essentially the same, and can map to default
                 //Greater and GreaterOrEqual can map to inverted

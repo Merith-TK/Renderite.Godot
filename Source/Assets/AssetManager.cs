@@ -159,7 +159,6 @@ public class AssetManager
             case MaterialsUpdateBatch materialsUpdateBatch:
                 {
                     MaterialManager.Handle(materialsUpdateBatch);
-                    //PackerMemoryPool.Instance.Return(materialsUpdateBatch);
                     break;
                 }
             case SetTexture2DFormat setTexture2DFormat:
